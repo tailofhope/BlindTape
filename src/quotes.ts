@@ -1,4 +1,5 @@
 import { N, anonymize, indicators, movingAverage } from './engine.ts'
+import { estimatedLimitUp } from './limitUp.ts'
 import { marketRows } from './market.ts'
 import type { Tape } from './types'
 
@@ -36,6 +37,7 @@ export function quotes(tape: Tape, reveal: number) {
     const prevAvg = avg5[i + previousVolume.length - 1]
     return {
       prev,
+      limitUp: estimatedLimitUp(tape, visible[i], i ? visible[i - 1][4] : tape.warmup.at(-1)!),
       fiveDay: deltaPct(bar[4], history[i + warmup.length - 5]),
       delta: bar[4] - prev,
       percent: deltaPct(bar[4], prev),

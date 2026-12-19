@@ -101,7 +101,7 @@ export function Question({
         e.altKey ||
         e.repeat ||
         e.isComposing ||
-        document.querySelector('dialog[open],.pop')
+        document.querySelector('dialog[open],.pop,.chart-guide,.plot.drawing')
       )
         return
       const target = e.target as HTMLElement

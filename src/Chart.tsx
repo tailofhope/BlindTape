@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
   EyeOff,
   Maximize2,
+  PencilRuler,
   Pin,
   RefreshCw,
   SlidersHorizontal,
@@ -14,7 +16,12 @@ import { N, allStudies, boardNames, changeClass, signed, studyNames } from './en
 import { quotes, type Quotes } from './quotes.ts'
 import type { Preferences, Study, Tape } from './types'
 import { Menu, Modal } from './ui.tsx'
+import { ChartGuide, type Lesson } from './ChartGuide.tsx'
+import { DrawingBar, DrawingLayer, useDrawingTools, type DrawingTools } from './DrawingTools.tsx'
+import { patterns } from './patterns.ts'
+import { toolNames, type Drawing, type Tool } from './drawings.ts'
 import './dailyChart.css'
+import './chartTools.css'
 
 const colors: Record<number, string> = {
   5: 'var(--ma5)',
@@ -44,6 +51,8 @@ const tradeLabel = ({ day, action }: Trade, open: number) =>
   `T+${day} 开盘${tradeName[action]} ${fixed(open)}`
 
 type ChartProps = {
+  drawings?: Drawing[]
+  sketch: (items: Drawing[]) => void
   tape: Tape
   reveal: number
   walk?: {
@@ -60,7 +69,8 @@ type ChartProps = {
   skip?: () => void
 }
 
-function ChartOptions({ prefs, setPrefs }: Pick<ChartProps, 'prefs' | 'setPrefs'>) {
+type Learn = (lesson?: Lesson, average?: number) => void
+function ChartOptions({ prefs, setPrefs, learn }: Pick<ChartProps, 'prefs' | 'setPrefs'> & { learn: Learn }) {
   return (
     <Menu
       label="图表指标设置"
@@ -72,9 +82,14 @@ function ChartOptions({ prefs, setPrefs }: Pick<ChartProps, 'prefs' | 'setPrefs'
         </>
       }
     >
-      {() => (
+      {(close) => (
         <>
-          <strong>主图均线</strong>
+          <div className="row between">
+            <strong>主图均线</strong>
+            <button className="reset-studies" onClick={() => { close(); learn('MA') }}>
+              <BookOpen size={14} />指标图解
+            </button>
+          </div>
           <div className="checks">
             {[5, 10, 20, 60].map((n) => (
               <button
@@ -125,10 +140,36 @@ function ChartOptions({ prefs, setPrefs }: Pick<ChartProps, 'prefs' | 'setPrefs'
   )
 }
 
-export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip }: ChartProps) {
+export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip, drawings, sketch }: ChartProps) {
   const [expanded, expand] = useState(false)
   const [pin, lock] = useState<number | null>(null)
-  useLayoutEffect(() => lock(null), [tape, reveal])
+  const [hover, track] = useState<Marker | null>(null)
+  const [lesson, learn] = useState<Lesson>(patterns[0])
+  const [guideOpen, showGuide] = useState(false)
+  const [average, focusAverage] = useState<number>()
+  const data = useMemo(() => quotes(tape, reveal), [tape, reveal])
+  const tools = useDrawingTools(drawings, data.bars.length, sketch)
+  const begin = (tool?: Tool) => {
+    lock(null)
+    track(null)
+    tools.begin(tool)
+  }
+  const currentPin = pin !== null && pin < data.bars.length ? pin : null
+  const currentHover = hover && hover.i < data.bars.length ? hover : null
+  const guideIndex = currentPin ?? currentHover?.i ?? data.bars.length - 1
+  const showLesson: Learn = (topic, n) => {
+    if (topic) {
+      learn(topic)
+      focusAverage(n)
+      if (typeof topic === 'string' && !Object.hasOwn(toolNames, topic)) tools.reset()
+    }
+    showGuide(!!topic)
+  }
+  useLayoutEffect(() => {
+    lock(null)
+    track(null)
+    tools.reset()
+  }, [tape, reveal])
   const focus = walk?.focus
   // A row selection is a one-time request. Manual navigation owns the cursor afterwards.
   useLayoutEffect(() => {
@@ -138,9 +179,21 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
   const identified = walk ? walk.complete : reveal > 0
   const name = identified ? tape.name + ' ' + tape.symbol : '匿名行情'
   const kind = identified ? boardNames[tape.board] : tape.kind === 'index' ? '指数' : '个股'
+  const guide = guideOpen && (
+    <ChartGuide lesson={lesson} learn={showLesson} draw={begin} data={data} index={guideIndex}
+      day={rel(guideIndex)} prefs={prefs} setPrefs={setPrefs} average={average} />
+  )
   const controls = (
     <div className="row chart-actions">
-      <ChartOptions prefs={prefs} setPrefs={setPrefs} />
+      <button className="plain draw-toggle" aria-label="画线" title="画线" aria-pressed={tools.open}
+        onClick={() => tools.open ? tools.close() : begin()}>
+        <PencilRuler size={16} /><span>画线</span>
+      </button>
+      <button className="plain guide-toggle" aria-label="图解" title="盘面图解" aria-pressed={guideOpen}
+        onClick={() => showGuide(!guideOpen)}>
+        <BookOpen size={16} /><span>图解</span>
+      </button>
+      <ChartOptions prefs={prefs} setPrefs={setPrefs} learn={showLesson} />
       <button
         className={'icon ' + (starred ? 'starred' : '')}
         title={starred ? '取消收藏' : '收藏本题'}
@@ -150,9 +203,9 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
         <Star />
       </button>
       {skip && (
-        <button className="plain small" onClick={skip}>
+        <button className="plain small change-tape" onClick={() => { expand(false); skip() }} aria-label="换一题" title="换一题">
           <RefreshCw size={16} />
-          换一题
+          <span>换一题</span>
         </button>
       )}
       {!expanded && (
@@ -167,8 +220,13 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
   )
   const plot = (
     <Plot
-      pin={pin !== null && pin < N + reveal ? pin : null}
+      pin={currentPin}
       lock={lock}
+      hover={currentHover}
+      track={track}
+      tools={tools}
+      learn={showLesson}
+      data={data}
       key={tape.id + reveal}
       tape={tape}
       reveal={reveal}
@@ -178,30 +236,36 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
     />
   )
   return (
-    <section className="card chart-card">
-      <div className="row between chart-head">
-        <div className="row chart-name">
-          {!identified && <EyeOff className="eye" size={19} />}
-          <h2>{name}</h2>
-          <span className="symbol-type">{kind} · 日 K</span>
-          {!identified && <span className="count muted">{N + reveal} 个交易日</span>}
-        </div>
-        {controls}
-      </div>
-      {plot}
-      {expanded && (
-        <Modal label={name + ' · 日 K'} wide onClose={() => expand(false)} className="expanded">
+    <>
+      <section className="card chart-card">
+        <div className="row between chart-head">
+          <div className="row chart-name">
+            {!identified && <EyeOff className="eye" size={19} />}
+            <h2>{name}</h2>
+            <span className="symbol-type">{kind} · 日 K</span>
+            {!identified && <span className="count muted">{N + reveal} 个交易日</span>}
+          </div>
           {controls}
-          {plot}
-        </Modal>
-      )}
-    </section>
+        </div>
+        {plot}
+        {expanded && (
+          <Modal label={name + ' · 日 K'} wide onClose={() => expand(false)} className="expanded">
+            {controls}
+            <div className="expanded-body">
+              <div className="expanded-plot">{plot}</div>
+              {guide}
+            </div>
+          </Modal>
+        )}
+      </section>
+      {!expanded && guide}
+    </>
   )
 }
 
 type Readout = { data: Quotes; a: number }
-function QuoteStrip({ data, a }: { data: Quotes; a: number }) {
-  const { prev, delta, percent, amplitude, volumeRatio, shChange, szChange, fiveDay } = data.sessions[a]
+function QuoteStrip({ data, a, learn }: Readout & { learn: Learn }) {
+  const { prev, delta, percent, amplitude, volumeRatio, shChange, szChange, fiveDay, limitUp } = data.sessions[a]
   const [, open, high, low, close] = data.bars[a]
   const price = (v: number) => <b className={changeClass(v - prev)}>{fixed(v)}</b>
   return (
@@ -209,7 +273,11 @@ function QuoteStrip({ data, a }: { data: Quotes; a: number }) {
       <div className={'quote-close ' + changeClass(delta)}>
         <div>
           <strong>{fixed(close)}</strong>
-          <span>{data.bars.length === N && a === N - 1 ? '最新收盘' : rel(a) + ' 收盘'}</span>
+          {limitUp ? (
+            <button className="limit-label" title="查看涨停标记说明" onClick={() => learn('limitUp')}>
+              涨停（估算）
+            </button>
+          ) : <span>{data.bars.length === N && a === N - 1 ? '最新收盘' : rel(a) + ' 收盘'}</span>}
         </div>
         <div>
           <b>
@@ -256,14 +324,20 @@ function QuoteStrip({ data, a }: { data: Quotes; a: number }) {
 }
 
 type Box = { study: Study; start: number; top: number; base: number }
-function PanelLabel({ data, a, panel, compact }: { panel: Box; compact: boolean } & Readout) {
+function PanelLabel({ data, a, panel, compact, learn }: { panel: Box; compact: boolean; learn: Learn } & Readout) {
   const { study, start } = panel
   const swatch = (n: number) => <i style={{ background: colors[n] }} />
+  const title = studyNames[study] + '说明'
   return (
     <div className="sub-legend legend" style={{ top: start + 1 }} data-study={study}>
+      <button className="study-link" aria-label={title} title={title} onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => learn(study)}>
+        <strong>{study === 'VOL' ? '成交量' : study === 'MARKET' ? '大盘成交量' : study === 'RSI' ? 'RSI (14)' : 'MACD'}
+          {study === 'MACD' && !compact && <small> (12, 26, 9)</small>}
+        </strong>
+      </button>
       {study === 'VOL' && (
         <>
-          <strong>成交量</strong>
           <b>{lots(data.volume[a])}</b>
           <span>
             {swatch(5)}MA5 {lots(data.vol5[a])}
@@ -272,7 +346,6 @@ function PanelLabel({ data, a, panel, compact }: { panel: Box; compact: boolean 
       )}
       {study === 'MARKET' && (
         <>
-          <strong title="沪深两条指数行情成交量之和，不含北交所">大盘成交量</strong>
           <b>{lots(data.marketVolume[a])}</b>
           <span>
             {swatch(10)}MA5 {lots(data.market5[a])}
@@ -287,7 +360,6 @@ function PanelLabel({ data, a, panel, compact }: { panel: Box; compact: boolean 
       )}
       {study === 'MACD' && (
         <>
-          <strong>MACD{!compact && <small> (12, 26, 9)</small>}</strong>
           <span>
             {swatch(5)}DIF {fixed(data.dif[a])}
           </span>
@@ -301,7 +373,6 @@ function PanelLabel({ data, a, panel, compact }: { panel: Box; compact: boolean 
       )}
       {study === 'RSI' && (
         <>
-          <strong>RSI (14)</strong>
           <span>
             {swatch(20)}
             <b>{fixed(data.rsi[a])}</b>
@@ -426,15 +497,23 @@ function Plot({
   prefs,
   pin,
   lock,
+  hover,
+  track,
+  tools,
+  learn,
+  data,
 }: Pick<ChartProps, 'tape' | 'reveal' | 'walk' | 'prefs'> & {
   identified: boolean
   pin: number | null
   lock: (n: number | null) => void
+  hover: Marker | null
+  track: (p: Marker | null) => void
+  tools: DrawingTools
+  learn: Learn
+  data: Quotes
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [{ width: w, height: h }, size] = useState({ width: 740, height: 500 })
-  const [hover, track] = useState<Marker | null>(null)
-  const data = useMemo(() => quotes(tape, reveal), [tape, reveal])
   const { bars, prices, market } = data
   const end = bars.length - 1
   const cursor = pin ?? hover?.i ?? null
@@ -460,13 +539,30 @@ function Plot({
   }, [])
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || document.querySelector('.pop')) return
-      const dialog = document.querySelector('dialog[open]')
+      if (e.altKey || e.isComposing || document.querySelector('.pop')) return
+      const dialog = (e.target as HTMLElement).closest('dialog[open]') ?? document.querySelector('dialog[open]')
       if (dialog && !dialog.contains(ref.current)) return
       if ((e.target as HTMLElement).matches('input,textarea,select,[contenteditable=true]')) return
-      if (e.key === 'Escape' && pin !== null) {
+      if (e.ctrlKey || e.metaKey) {
+        if (tools.open && e.key.toLowerCase() === 'z') {
+          e.preventDefault()
+          if (e.shiftKey) tools.redo()
+          else tools.undo()
+        }
+        return
+      }
+      if (tools.open && tools.selected !== undefined && ['Backspace', 'Delete'].includes(e.key)) {
         e.preventDefault()
-        release()
+        tools.remove()
+        return
+      }
+      if (e.key === 'Escape' && (tools.open || pin !== null || document.querySelector('.chart-guide'))) {
+        e.preventDefault()
+        if (tools.tool || tools.selected !== undefined) tools.reset()
+        else if (pin !== null) release()
+        else if (tools.open) tools.close()
+        else learn()
+        return
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
@@ -582,22 +678,22 @@ function Plot({
           </button>
         </div>
       )}
-      <QuoteStrip data={data} a={a} />
+      <QuoteStrip data={data} a={a} learn={learn} />
+      {tools.open && <DrawingBar tools={tools} help={learn} begin={(t) => { release(); tools.begin(t) }} />}
       <div className="plot-head row between">
         <div className="legend">
           {ma.length
             ? ma.map(({ n, values }) => (
-                <span key={n}>
-                  <i style={{ background: colors[n] }} />
-                  MA{n} <b>{fixed(values[a])}</b>
-                </span>
+                <button key={n} className="study-link" aria-label={'MA' + n + ' 说明'}
+                  title="均线说明" onClick={() => learn('MA', n)}>
+                  <span><i style={{ background: colors[n] }} />MA{n} <b>{fixed(values[a])}</b></span>
+                </button>
               ))
             : '均线已隐藏'}
           {benchmark && (
-            <span className="benchmark">
-              <i />
-              {benchmark === 'sh' ? '上证' : '深成'} <b>{fixed(reference[a])}</b>
-            </span>
+            <button className="study-link benchmark" title="大盘对照说明" onClick={() => learn('benchmark')}>
+              <span><i />{benchmark === 'sh' ? '上证' : '深成'} <b>{fixed(reference[a])}</b></span>
+            </button>
           )}
         </div>
         {pin !== null ? (
@@ -616,11 +712,12 @@ function Plot({
         )}
       </div>
       <div
-        className="plot"
+        className={'plot' + (tools.tool || tools.selected !== undefined ? ' drawing' : '')}
         ref={ref}
         tabIndex={0}
         aria-label="行情图，按左右方向键查看相邻交易日，按 Esc 回到最新"
         onPointerMove={(e) => {
+          if (tools.tool || (tools.open && e.buttons)) return
           const p = at(e.clientX)
           if (e.pointerType === 'touch') {
             if (p) lock(p.i)
@@ -629,7 +726,8 @@ function Plot({
         onPointerLeave={() => track(null)}
         onPointerCancel={() => track(null)}
         onPointerDown={(e) => {
-          if (e.button !== 0) return
+          if (e.button !== 0 || tools.tool) return
+          tools.select(undefined)
           const p = at(e.clientX)
           if (p && p.i !== pin) {
             lock(p.i)
@@ -706,7 +804,7 @@ function Plot({
             </path>
           ))}
           {bars.map(([_, o, hi, lo, c], i) => (
-            <g key={i} className="candle">
+            <g key={i} className={data.sessions[i].limitUp ? 'candle limit-up' : 'candle'}>
               <path
                 d={`M${x(i)} ${y(hi)}V${y(lo)}`}
                 stroke={upColor(c >= o)}
@@ -790,6 +888,13 @@ function Plot({
               </path>
             )
           })}
+          {data.sessions.map((session, i) => session.limitUp && (
+            <g key={i} className="limit-mark" transform={'translate(' + x(i) + ' ' + (y(bars[i][2]) - 8) + ')'}
+              aria-label={rel(i) + ' 涨停（估算）'}>
+              <title>{rel(i)} 涨停（估算） · {rate(session.percent)}</title>
+              <path d="M0 -4.8 4.4 0 0 4.8 -4.4 0Z" strokeWidth={1.25} />
+            </g>
+          ))}
           {cursor !== null && (
             <>
               <path className="hair" d={`M${cx} ${first}V${axis}M0 ${priceY}H${right}`} />
@@ -800,9 +905,13 @@ function Plot({
               </text>
             </>
           )}
+          {(tools.open || tools.items.length > 0) && (
+            <DrawingLayer key={tools.tool ?? 'edit'} tools={tools} bars={bars}
+              scale={{ x, y, dx, right, first, base: boundary - 9, top, bottom }} />
+          )}
         </svg>
         {panels.map((panel) => (
-          <PanelLabel key={panel.study} panel={panel} compact={compact} data={data} a={a} />
+          <PanelLabel key={panel.study} panel={panel} compact={compact} data={data} a={a} learn={learn} />
         ))}
       </div>
     </>

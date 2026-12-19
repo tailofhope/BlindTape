@@ -59,6 +59,21 @@ final class Smoke: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             await expect("walk is the default practice", """
                 document.querySelector('.walk-panel') && document.querySelectorAll('.chart-card .candle').length === 60
                 """)
+            await click(".guide-toggle")
+            await expect("pattern illustration beside the anonymous chart", """
+                document.querySelector('.chart-guide figure svg') && !document.querySelector('.date-line')
+                  && getComputedStyle(document.querySelector('.walk-panel')).display === 'none'
+                """)
+            await click(".guide-drill button")
+            await expect("practice drawing from the guide", """
+                document.querySelector('.drawing-bar [aria-pressed=true]') && document.querySelector('.draw-layer')
+                """)
+            await click(".drawing-bar button:last-child")
+            await click(".sub-legend[data-study=MACD] button")
+            await expect("linked indicator reading", """
+                document.querySelector('.study-reading')?.textContent.includes('DIF')
+                """)
+            await click(".guide-top button")
             for i in 1...5 {
                 await click(".walk-actions button:first-child")
                 await click(".walk-submit button")

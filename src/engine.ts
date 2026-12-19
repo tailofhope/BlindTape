@@ -36,7 +36,7 @@ export function hasDraft(draft: Draft) {
 }
 
 export function inProgress(t: Training) {
-  return hasDraft(t.draft) || !!(t.walk && (t.walk.decisions.length || t.walk.action || t.walk.note || t.walk.take || t.walk.stop))
+  return !!t.drawings?.length || hasDraft(t.draft) || !!(t.walk && (t.walk.decisions.length || t.walk.action || t.walk.note || t.walk.take || t.walk.stop))
 }
 
 // Use the trading date at T, independent of both the chart's first day and the selected horizon.

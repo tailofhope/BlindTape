@@ -17,6 +17,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { Chart } from './Chart.tsx'
+import type { Drawing } from './drawings'
 import { Question, Result } from './Practice.tsx'
 import { Fire } from './Mascot.tsx'
 import { AISettings, Help, Settings } from './Settings.tsx'
@@ -203,6 +204,12 @@ function App() {
     save((p) => ({ ...p, entries: p.entries.map((e) => (e.id === id ? { ...e, ...v } : e)) }))
   const toggle = (id: string) =>
     save((p) => ({ ...p, stars: p.stars.includes(id) ? p.stars.filter((k) => k !== id) : [id, ...p.stars] }))
+  // A sketch belongs to a single attempt, even when replaying the same tape.
+  const sketch = (drawings: Drawing[]) => save((p) => {
+    if (walked) return { ...p, walks: p.walks?.map((e) => e.id === walked.id ? { ...e, drawings } : e) }
+    if (predicted) return { ...p, entries: p.entries.map((e) => e.id === predicted.id ? { ...e, drawings } : e) }
+    return { ...p, training: { ...p.training, drawings } }
+  })
   const close = () => show(undefined)
   const switchPractice = () => {
     focusDay(undefined)
@@ -259,9 +266,10 @@ function App() {
     } else {
       const entry: WalkEntry = {
         id: crypto.randomUUID(), caseId: current.id, day: dayId(), created: Date.now(), decisions, total: draft.total,
+        drawings: training.drawings,
       }
       save((p) => p.training !== training ? p : {
-        ...p, walks: [entry, ...(p.walks ?? [])], training: { ...training, walk: undefined, resultId: entry.id },
+        ...p, walks: [entry, ...(p.walks ?? [])], training: { ...training, walk: undefined, drawings: undefined, resultId: entry.id },
       })
       updateDate(entry.day)
       if (today + 1 === goal) notify('今日目标达成！可以继续练习或回看记录。')
@@ -277,6 +285,7 @@ function App() {
     if (!d.direction || (!d.tags.length && !d.note.trim()) || training.resultId) return
     const entry: Entry = {
       ...d,
+      drawings: training.drawings,
       id: crypto.randomUUID(),
       caseId: training.id,
       direction: d.direction,
@@ -292,7 +301,7 @@ function App() {
       return {
         ...p,
         entries: [entry, ...p.entries],
-        training: { ...p.training, resultId: entry.id, draft: emptyDraft() },
+        training: { ...p.training, resultId: entry.id, draft: emptyDraft(), drawings: undefined },
       }
     })
     updateDate(entry.day)
@@ -434,6 +443,9 @@ function App() {
             )}
             <div className={'workspace' + (result ? ' showing-result' : '')}>
               <Chart
+                key={'chart:' + (result?.id ?? [prefs.practice, training.mode, current.id].join(':'))}
+                drawings={(result ?? training).drawings}
+                sketch={sketch}
                 tape={current}
                 reveal={walking ? walk.steps.length : predicted?.horizon || 0}
                 walk={walking ? {
@@ -542,7 +554,7 @@ function App() {
       </main>
       {replacement && (
         <Modal label="结束当前推演？" onClose={() => replace(undefined)}>
-          <p>这轮推演还没完成。换题会放弃本轮的决定和笔记，不计入训练记录。</p>
+          <p>这轮推演还没完成。换题会放弃本轮的决定、画线和笔记，不计入训练记录。</p>
           <div className="row">
             <button className="secondary" onClick={() => replace(undefined)}>取消</button>
             <button className="primary" onClick={() => openTraining(replacement.training, replacement.switchToWalk, true)}>

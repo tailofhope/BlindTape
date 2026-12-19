@@ -1,5 +1,6 @@
 import { N, signed } from './engine.ts'
 import type { Tape } from './types'
+import type { Drawing } from './drawings'
 
 export type WalkLength = 5 | 10
 export const actionText = {
@@ -30,6 +31,7 @@ export const startWalk = (total: WalkLength = 5): WalkDraft => ({
   decisions: [], total, note: '', stop: '', take: '',
 })
 export type WalkEntry = {
+  drawings?: Drawing[]
   id: string
   caseId: string
   created: number

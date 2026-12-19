@@ -1,4 +1,5 @@
 import { testWalk } from './walk-browser.mjs'
+import { testChartTools } from './chart-browser.mjs'
 import { testPredictions } from './prediction-browser.mjs'
 import { testRange } from './range-browser.mjs'
 import { testGrowth } from './growth-browser.mjs'
@@ -19,6 +20,7 @@ const browser = await chromium.launch({
 })
 const issues = []
 try {
+  await testChartTools(browser, url, bank)
   await testWalk(browser, url, bank)
   const page = await browser.newPage({ viewport: { width: 1360, height: 850 } })
   page.setDefaultTimeout(4000)

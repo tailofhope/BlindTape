@@ -3,6 +3,7 @@ import test from 'node:test'
 import bank from '../src/data/cases.json' with { type: 'json' }
 import market from '../src/data/market.json' with { type: 'json' }
 import { N, horizons, signed } from '../src/engine.ts'
+import { estimatedLimitUp } from '../src/limitUp.ts'
 import { contextMetrics } from '../src/market.ts'
 import { quotes } from '../src/quotes.ts'
 import { analyze } from '../src/review.ts'
@@ -16,6 +17,43 @@ const percent = (value, base) => ((value - base) * 100) / base
 function near(value, expected, tolerance = 1e-9) {
   assert.ok(Number.isFinite(value) && Math.abs(value - expected) <= tolerance, `${value} vs ${expected}`)
 }
+
+test('limit-up estimates follow the board and session date, including the ChiNext switch', () => {
+  const hit = (board, close, date = '2024-04-01') =>
+    estimatedLimitUp({ kind: 'stock', board }, [date, 10, close, 10, close, 100], 10)
+  assert.ok(hit('main', 11))
+  assert.ok(!hit('main', 12))
+  assert.ok(hit('chinext', 11, '2020-08-21'))
+  assert.ok(!hit('chinext', 11, '2020-08-24'))
+  assert.ok(hit('chinext', 12, '2020-08-24'))
+  assert.ok(hit('star', 12))
+  assert.ok(!hit('star', 11))
+  assert.ok(hit('bse', 13))
+  assert.ok(!hit('bse', 12))
+  assert.ok(!hit('index', 11))
+})
+
+test('limit-up requires a traded close at the high compatible with the tick size', () => {
+  const stock = { kind: 'stock', board: 'main' }
+  const day = '2024-04-01'
+  assert.ok(estimatedLimitUp(stock, [day, 11, 11, 11, 11, 100], 10))
+  assert.ok(!estimatedLimitUp(stock, [day, 11, 11, 11, 11, 0], 10))
+  assert.ok(!estimatedLimitUp(stock, [day, 10, 11, 10, 10.99, 100], 10))
+  assert.ok(!estimatedLimitUp(stock, [day, 10, 10.99, 10, 10.99, 100], 10))
+  assert.ok(estimatedLimitUp(stock, [day, 3.45, 3.8, 3.4, 3.8, 100], 3.45))
+  assert.ok(estimatedLimitUp({ ...stock, board: 'bse' }, [day, 6.06, 7.87, 6, 7.87, 100], 6.06))
+})
+
+test('adjusted limit-up estimates use the warmup close and only revealed sessions', () => {
+  const first = bank.find((t) => t.symbol === '002371' && t.bars[0][0] === '2020-01-13')
+  assert.ok(quotes(first, 0).sessions[0].limitUp)
+  const tape = bank.find((t) => t.symbol === '920533' && t.bars[N][0] === '2024-11-06')
+  const before = quotes(tape, 0).sessions
+  // The earlier +29.92% session closed at its high, one tick below the cap.
+  assert.equal(before[tape.bars.findIndex(([day]) => day === '2024-09-30')].limitUp, false)
+  assert.equal(before[N], undefined)
+  assert.equal(quotes(tape, 1).sessions[N].limitUp, true)
+})
 
 test('the 2026 round appends complete, distinct judgment days and preserves the earlier deck', () => {
   assert.equal(bank.length, 1290)

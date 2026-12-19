@@ -1,4 +1,5 @@
 import type { WalkDraft, WalkEntry, WalkLength } from './walk'
+import type { Drawing } from './drawings'
 
 export type Bar = [date: string, open: number, high: number, low: number, close: number, volume: number]
 export type Direction = 'up' | 'down'
@@ -29,6 +30,7 @@ export type Prediction = {
   reason: string
 }
 export type Entry = {
+  drawings?: Drawing[]
   id: string
   caseId: string
   created: number
@@ -56,6 +58,7 @@ export type Preferences = {
   benchmark?: 'sh' | 'sz'
 }
 export type Training = {
+  drawings?: Drawing[]
   mode: Mode
   id: string
   draft: Draft

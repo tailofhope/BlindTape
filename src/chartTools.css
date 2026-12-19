@@ -1,0 +1,114 @@
+:root { --drawing: #314d93; --limit: #d42742; }
+:root[data-theme=dark] { --drawing: #b5c7ff; --limit: #ff8191; }
+
+.chart-actions>button[aria-pressed=true] { color: var(--ochre); background: var(--pale); }
+.chart-actions { flex-shrink: 0; }
+.plot .sub-legend .study-link { pointer-events: auto; }
+.plot .sub-legend .study-link:hover strong, .legend .study-link:hover { color: var(--ochre); text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.plot .limit-up rect { fill: var(--limit); stroke: var(--limit); stroke-width: 1.25; }
+.limit-mark path { fill: var(--gold); stroke: var(--limit); }
+.quote-close .limit-label { flex-shrink: 0; font-size: 10px; font-weight: 600; color: var(--limit); background: var(--pale); padding: 1px 0 1px 4px; line-height: 1.5; border-radius: 4px; }
+.quote-close>div:has(.limit-label) { gap: 4px; }
+
+.drawing-bar { display: flex; align-items: center; gap: 3px; border-top: 1px solid var(--line); min-height: 39px; color: var(--secondary); }
+.drawing-bar button { height: 28px; padding: 0 7px; border-radius: 6px; font-size: 12px; gap: 5px; }
+.drawing-bar button:enabled:hover { background: var(--hover); }
+.drawing-bar button[aria-pressed=true] { color: var(--drawing); background: color-mix(in srgb, var(--drawing) 9%, var(--surface)); }
+.drawing-bar .draw-hint { font-size: 12px; color: var(--subtle); margin-inline: auto; }
+.plot.drawing { touch-action: none; }
+.draw-layer, .guide-line { color: var(--drawing); pointer-events: none; }
+.draw-layer { stroke-linejoin: round; stroke-linecap: round; }
+.draw-layer .editing { stroke-width: 2; }
+.draw-hit { cursor: pointer; pointer-events: stroke; stroke: transparent; stroke-width: 11; }
+.draw-handle { cursor: grab; pointer-events: all; }
+.draw-handle:active { cursor: grabbing; }
+
+.expanded-body { display: flex; flex: 1; min-height: 0; gap: 22px; }
+.expanded-plot { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.expanded-body .chart-guide { width: clamp(306px, 28vw, 370px); margin-top: 8px; }
+.chart-guide.card { display: flex; flex-direction: column; padding: clamp(16px, 1.65vw, 26px); gap: 16px; overflow-y: auto; scrollbar-width: thin; }
+.chart-guide>* { flex-shrink: 0; }
+.chart-guide .guide-top h2 { font-size: 18px; gap: 8px; }
+.guide-top .icon { margin: -4px -5px -4px 0; }
+.guide-groups { display: flex; gap: 1px; padding: 3px; background: var(--soft); border-radius: 9px; }
+.guide-groups button { flex: 1 0 auto; line-height: 30px; border-radius: 7px; padding: 0 5px; color: var(--secondary); font-size: 13px; }
+.guide-groups button[aria-pressed=true] { font-weight: 620; color: var(--ink); background: var(--surface); box-shadow: 0 1px 4px #171b2919; }
+.guide-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.guide-topics button { min-height: 28px; padding: 0 9px; font-size: 12px; color: var(--secondary); border: 1px solid var(--line); border-radius: 7px; }
+.guide-topics button[aria-pressed=true] { background: var(--pale); border-color: var(--gold); color: var(--ink); font-weight: 550; }
+.guide-groups button:hover, .guide-topics button:hover { color: var(--ochre); }
+.guide-content, .guide-explain { display: grid; gap: 11px; }
+.chart-guide figure { margin: 0; padding: 9px; background: var(--soft); border-radius: 10px; }
+.chart-guide figure svg { width: 100%; height: 92px; }
+.chart-guide figcaption { text-align: center; font-size: 11px; color: var(--subtle); margin-top: 4px; }
+.chart-guide p { font-size: 13px; line-height: 1.75; }
+.chart-guide p b { margin-right: 8px; color: var(--ink); font-weight: 620; }
+.guide-drill { border-top: 1px solid var(--line); padding-top: 14px; }
+.guide-drill p b { color: var(--ochre); }
+.guide-drill button { color: var(--ochre); font-size: 13px; font-weight: 550; background: var(--pale); margin-top: 10px; border-radius: 7px; padding: 8px 12px; }
+.guide-drill button:hover { box-shadow: inset 0 0 0 1px var(--gold); }
+.study-reading { padding: 13px; border-radius: 10px; background: var(--soft); font-size: 13px; line-height: 1.6; }
+.study-reading b { display: block; margin-top: 5px; font-weight: 590; }
+.candle-reading { display: flex; justify-content: space-between; flex-wrap: wrap; padding: 8px 10px; gap: 4px; color: var(--secondary); font-size: 12px; background: var(--soft); border-radius: 7px; }
+.candle-reading b { color: var(--ink); }
+
+@media (min-width: 856px) {
+  .workspace>.chart-guide~.card { display: none; }
+}
+@media (min-width: 856px) and (max-height: 825px), (min-width: 856px) and (max-width: 1030px) {
+  .chart-guide.card { gap: 12px; padding: 16px; }
+  .chart-guide figure svg { height: 76px; }
+  .guide-drill { padding-top: 10px; }
+}
+@media (max-width: 855px) {
+  .workspace>.chart-guide.card, .expanded-body>.chart-guide.card { order: -1; height: auto; width: auto; padding: 13px 16px; gap: 9px; overflow: visible; }
+  .expanded-body { flex-direction: column; gap: 6px; }
+  .expanded-body:has(.chart-guide) .expanded-plot { min-height: 505px; }
+  .chart-guide .guide-top h2 { font-size: 15px; }
+  .guide-groups button { line-height: 26px; font-size: 12px; }
+  .guide-topics button { padding: 0 7px; min-height: 25px; }
+  .guide-content { grid-template-columns: 36% 1fr; align-items: center; }
+  .chart-guide .guide-explain { gap: 5px; }
+  .chart-guide p { font-size: 12px; line-height: 1.6; }
+  .guide-drill { padding-top: 9px; display: flex; gap: 8px; align-items: center; }
+  .guide-drill button { margin-top: 0; flex-shrink: 0; padding: 7px; font-size: 12px; }
+}
+@media (max-width: 560px) {
+  .guide-content { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .chart-guide figure { padding: 3px; }
+  .chart-guide figure svg { height: 65px; }
+  .chart-guide figcaption { margin-top: 0; }
+  .chart-guide .guide-groups button { padding: 0 3px; }
+}
+@container (max-width: 675px) {
+  .chart-head .chart-name .count { display: none; }
+  .drawing-bar .draw-hint { visibility: hidden; font-size: 0; }
+  .drawing-bar { gap: 0; }
+}
+@container (max-width: 560px) {
+  .chart-head .chart-name .symbol-type, .chart-actions .change-tape span { display: none; }
+  .drawing-bar button { padding-inline: 5px; }
+  .quote-close .limit-label { font-size: 10px; padding: 0; }
+}
+@container (max-width: 470px) {
+  .chart-head .chart-actions, .expanded .inside .chart-actions { position: relative; inset: auto; }
+  .chart-actions .menu { position: static; }
+  .chart-actions .menu .indicator-button+.pop { right: 0; max-width: 94cqw; }
+  .drawing-bar button[aria-pressed] svg { display: none; }
+  .drawing-bar { justify-content: space-between; }
+  .drawing-bar .draw-hint { display: none; }
+  .drawing-bar button { width: 28px; padding: 0; }
+  .drawing-bar button[aria-pressed] { width: 41px; }
+  .quote-close>div:has(.limit-label) { flex-direction: column; gap: 0; }
+  .quote-close .limit-label { order: -1; }
+}
+@container (max-width: 389px) {
+  .chart-actions .draw-toggle svg, .chart-actions .guide-toggle svg, .chart-actions .indicator-button svg { display: none; }
+  .chart-head .chart-actions .plain { padding: 5px 7px; }
+}
+@container (max-width: 308px) {
+  .drawing-bar button { width: 24px; }
+  .drawing-bar button[aria-pressed] { width: 36px; font-size: 11px; }
+  .chart-head .chart-actions .plain { padding-inline: 5px; }
+}
