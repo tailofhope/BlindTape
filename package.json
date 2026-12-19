@@ -1,0 +1,31 @@
+{
+  "name": "blindtape",
+  "version": "1.1.0",
+  "description": "BlindTape · 离线 A 股盘感盲测与复盘工具",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tailofhope/BlindTape.git"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node build.mjs --watch",
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:decks": "python3 -m unittest discover -s tests -p test_extend_cases.py"
+  },
+  "dependencies": {
+    "lucide-react": "0.555.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.10",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.2",
+    "playwright-core": "1.58.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.DS_Store
+test-results/
+*.local
+.env*
+
+__pycache__/
+
+# Keep private settings and local extension decks out of the repository.
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.xcuserstate
+*.log
+.cache/
+cases.*.json
+decks/
