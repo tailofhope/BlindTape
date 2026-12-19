@@ -1,0 +1,25 @@
+.record-info:has(.record-prediction){row-gap:10px}
+.record-info .record-prediction{grid-column:1/-1;display:flex;align-items:center;gap:6px;color:var(--ai);font-size:13px}
+.record-info .record-prediction svg,.prediction-table h2 svg{color:var(--ai)}
+.record-prediction span{min-width:0;color:var(--secondary)}
+.record-prediction b,.prediction-table th span{display:inline-block;background:var(--soft);border-radius:5px;font-size:12px;color:var(--secondary);font-weight:400;padding:2px 6px;margin-left:4px}
+.prediction-table th span{white-space:nowrap}
+.prediction-table{margin-top:18px;padding:20px 24px}
+.prediction-table select{padding:7px 10px;font-size:13px}
+.prediction-table table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px;text-align:right}
+.prediction-table th:first-child{width:44%;text-align:left;overflow-wrap:anywhere;padding-right:8px}
+.prediction-table th,.prediction-table td{padding:12px 0;border-bottom:1px solid var(--line);font-weight:550}
+.prediction-table thead th{font-weight:400;color:var(--subtle);font-size:13px}
+.prediction-table th small{display:block;margin-top:5px}
+.prediction-table td b{font-size:18px}
+.prediction-table td:first-of-type b{color:var(--ai)}
+.prediction-table td small{display:inline-block;min-width:56px;margin-left:6px}
+.prediction-table p{font-size:13px;margin-top:13px;color:var(--subtle)}
+@media(max-width:720px){
+  .record-info .record-prediction{font-size:12px;gap:4px}
+  .prediction-table{padding:14px}
+  .prediction-table h2.row{font-size:15px;gap:6px}
+  .prediction-table thead th,.prediction-table p{font-size:12px}
+  .prediction-table td small{display:block;min-width:0;margin:4px 0 0}
+  .prediction-table td b{font-size:16px}
+}

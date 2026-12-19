@@ -553,3 +553,82 @@ nav [aria-current]:after{content:"";position:absolute;bottom:-1px;height:3.5px;b
   .quote-close{padding-right:5px}
   .quote-close div+div{font-size:10px;flex-wrap:wrap;line-height:12px;gap:0 4px}
 }
+
+/* Blind prediction and the local Skill library */
+.prediction-choice{font-size:13px;gap:10px;min-width:0;grid-column:1/-1}
+.prediction-choice span{gap:5px;font-weight:550;white-space:nowrap}
+.prediction-choice svg,.prediction-choice button,.predicting{color:var(--ai)}
+.prediction-choice select{flex:1;width:0;padding:7px 6px;text-overflow:ellipsis;font-size:13px;background:var(--soft);border-color:var(--line)}
+.prediction-choice button{height:32px}
+.prediction-choice button:hover{text-decoration:underline}
+.prediction-choice .connect-ai{margin-left:auto;padding-right:10px;position:relative}
+.prediction-choice .connect-ai:after{content:"";position:absolute;right:0;width:1px;height:13px;background:var(--line-strong)}
+.submit .primary small{color:inherit;border-left:1px solid #27201a40;padding-left:8px}
+.predicting{overflow-wrap:anywhere}
+.prediction-result{overflow-wrap:anywhere;font-size:13px}
+.prediction-result h3{color:var(--ai);gap:5px}
+.prediction-result .win{color:var(--green)}
+.prediction-result .loss{color:var(--red)}
+.prediction-result>small,.prediction-result>strong{display:block;margin-top:6px;line-height:1.5}
+.prediction-result>strong{font-weight:600}
+.prediction-rate{margin-top:10px;padding-top:9px;border-top:1px solid var(--line-strong);font-size:12px;color:var(--secondary);gap:4px;flex-wrap:wrap}
+.prediction-rate b{color:var(--ai)}
+.ai-tabs{gap:24px;border-bottom:1px solid var(--line)}
+.ai-tabs button{padding:0 0 11px;color:var(--subtle);border-bottom:3px solid transparent}
+.ai-tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--gold);font-weight:600}
+.local-endpoint{line-height:1.6;overflow-wrap:anywhere}
+.upload-skill{flex-direction:column;background:var(--soft);color:var(--ai);border:1px dashed var(--line-strong);border-radius:11px;padding:19px 4px;font-weight:600}
+.upload-skill:hover{border-color:var(--ai)}
+.upload-skill small{white-space:normal;line-height:1.6}
+.skill-list:empty{display:none}
+.skill-item{padding:13px 0;font-size:13px;color:var(--secondary);line-height:1.5}
+.skill-item+.skill-item{border-top:1px solid var(--line)}
+.skill-item:first-child{padding-top:0}
+.skill-item:last-child{padding-bottom:0}
+.skill-item>div:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+.skill-item strong{color:var(--ink)}
+.skill-item small{display:block;margin-top:3px}
+.skill-item summary{cursor:pointer;color:var(--ai);font-size:12px;margin-top:4px}
+.skill-item pre{white-space:pre-wrap;overflow:auto;max-height:190px;margin:8px 0 0;padding:10px;border-radius:8px;background:var(--soft);font:inherit;font-size:12px}
+@media(min-width:856px){
+  .question-card .submit{margin-top:10px}
+  .question-card .form-group{padding-top:14px}
+  .question-card .reasons{margin:10px 0}
+  .question-card .notes textarea{height:clamp(68px,9vh,98px)}
+  .question-card .choices button{height:clamp(53px,7vh,72px)}
+}
+@media(max-width:389px){
+  .prediction-choice{gap:7px;font-size:12px}
+  .submit .primary{font-size:14px;padding:0 5px;gap:5px}
+  .modal .secondary,.modal .primary{padding:0 10px;font-size:13px}
+}
+
+/* Practice date range */
+.range-trigger{font-size:13px;min-height:34px}
+.range-trigger[aria-pressed=true]{background:var(--pale);color:var(--ochre)}
+.date-settings{display:grid;gap:13px}
+.date-settings strong{font-size:13px;font-weight:550;color:var(--ochre)}
+.date-settings>small{line-height:1.5;margin-top:-6px}
+.year-options,.range-inputs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.range-inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;font-size:13px}
+.range-inputs input{width:100%;padding:9px;min-height:38px}
+.date-settings p{font-size:13px}
+@media(max-width:855px){
+  .practice-tools{gap:6px}
+  .practice-tools .vline{margin:0 2px}
+}
+@media(max-width:560px){
+  .range-trigger span,.training-title .progress{display:none}
+  .range-trigger{width:30px;padding:0}
+}
+@media(max-width:440px){
+  .year-options{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .year-options button{height:31px}
+  .range-inputs{gap:6px}
+  .range-inputs input{font-size:12px;padding:7px 3px}
+  .date-settings{gap:11px}
+  .training-title .heading{gap:6px}
+  .training-title,.training-title .practice-tools{gap:4px}
+  .training-title .mode-button{gap:5px;padding:0 6px}
+  .training-title .mode-button svg:first-child{display:none}
+}

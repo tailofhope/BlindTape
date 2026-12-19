@@ -16,6 +16,10 @@ from urllib.request import urlopen
 OUT = Path(__file__).resolve().parents[1] / "src/data/cases.json"
 MARKET = OUT.with_name("market.json")
 SNAPSHOT = Path(__file__).with_name("quotes-2019-2025.json.gz")
+UPDATE = SNAPSHOT.with_name("quotes-2026.json.gz")
+LAST_SESSION = "2026-12-18"
+LEGACY_COUNT = 1080
+LEGACY_HASH = "a343c4bf60e51fcde2f3238c4c25a736e991afdf8b8dee917598d45faffe62dc"
 FEATURED = "f12e82039d47"
 ORIGINAL_HASH = "00bd4759a70c669e5f7065ef5548032a18f8e0bbb5c87bbd84668cbbc4dae04f"
 API = "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData"
@@ -94,6 +98,7 @@ EXTRA = STAR | CHINEXT | {ticker: value[0] for ticker, value in BSE.items()}
 UNIVERSE = INDICES | SYMBOLS | EXTRA
 BASE_COUNTS = {"index": 20, "stock": 100}
 EXTRA_COUNTS = {"bse": 24, "star": 24, "chinext": 12}
+UPDATE_COUNTS = {"main": 13, "star": 7, "chinext": 6, "bse": 7, "index": 2}
 THEMES = ("放量突破", "缩量回踩", "冲高回落", "放量下破", "超跌反弹", "箱体震荡")
 
 
@@ -119,7 +124,7 @@ def download(folder):
         rows = []
         for row in raw:
             day = row["day"]
-            if start <= day <= "2025-12-31" and int(row["volume"]) > 0:
+            if start <= day <= LAST_SESSION and int(row["volume"]) > 0:
                 f = next(v for d, v in factors if d <= day)
                 prices = [round(float(row[k]) * f, 4) for k in ("open", "high", "low", "close")]
                 rows.append([day, *prices, round(int(row["volume"]) / 100)])
@@ -145,7 +150,15 @@ def history(source):
     if source.is_dir():
         return {t: json.loads((source / f"{t}.json").read_text()) for t in UNIVERSE}
     with gzip.open(source, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
+        rows = json.load(stream)
+    if source == SNAPSHOT:
+        # Keep previous years byte-for-byte immutable. The incremental snapshot
+        # contains only new sessions, in the same units and adjustment basis.
+        with gzip.open(UPDATE, "rt", encoding="utf-8") as stream:
+            fresh = json.load(stream)
+        for ticker in UNIVERSE:
+            rows[ticker].extend(fresh[ticker])
+    return rows
 
 
 def classify(past, is_index):
@@ -200,9 +213,11 @@ def build(source):
     rows = history(source)
     quotes = {t: {b[0]: b for b in rows[t]} for t in UNIVERSE}
     calendar = list(quotes[INDEX])
-    if (len(calendar) != 1699 or calendar != sorted(calendar)
+    legacy = [day for day in calendar if day < "2026-01-01"]
+    if (len(legacy) != 1699 or calendar != sorted(calendar) or calendar[-1] != LAST_SESSION
+            or len(calendar) - len(legacy) != 233
             or any(list(quotes[t]) != calendar for t in INDICES)):
-        raise ValueError("Check index trading calendars for 2019–2025")
+        raise ValueError(f"Check index trading calendars through {LAST_SESSION}")
     for ticker, data in quotes.items():
         if len(data) != len(rows[ticker]) or not data.keys() <= quotes[INDEX].keys():
             raise ValueError(f"Duplicate or off-calendar day for {ticker}")
@@ -212,19 +227,29 @@ def build(source):
         market[day] = [sh[5], sh[4], sz[4], sz[5]]
 
     # Freeze the original round. Its random stream must not depend on new symbols.
-    base = select(quotes, calendar, INDICES | SYMBOLS, BASE_COUNTS, set())
-    extra = select(quotes, calendar, EXTRA, EXTRA_COUNTS, {c["bars"][59][0] for c in base})
-    return base + extra, market
+    base = select(quotes, legacy, INDICES | SYMBOLS, BASE_COUNTS, "BlindTape-2")
+    extra = select(quotes, legacy, EXTRA, EXTRA_COUNTS, "BlindTape-3",
+                   excluded={c["bars"][59][0] for c in base})
+    previous = base + extra
+    # January decisions can use 2025 bars, but must not reuse any previous
+    # display or validation window for that instrument.
+    first_end = {ticker: len(legacy) + 1 for ticker in UNIVERSE}
+    tickers = {ticker[2:]: ticker for ticker in UNIVERSE}
+    for case in previous:
+        ticker = tickers[case["symbol"]]
+        first_end[ticker] = max(first_end[ticker], legacy.index(case["bars"][-1][0]) + 61)
+    update = select(quotes, calendar, UNIVERSE, UPDATE_COUNTS, "BlindTape-2026", first_end=first_end)
+    return previous + update, market
 
 
-def select(quotes, calendar, universe, quotas, excluded):
-    original = not excluded
-    rng = random.Random("BlindTape-2" if original else "BlindTape-3")
+def select(quotes, calendar, universe, quotas, seed, excluded=(), first_end=None):
+    original = "stock" in quotas
+    rng = random.Random(seed)
     pools = {(group, theme): [] for group in quotas for theme in THEMES}
     for ticker in universe:
         data = quotes[ticker]
         is_index = ticker in INDICES
-        for end in range(119, len(calendar) - 9):
+        for end in range(first_end[ticker] if first_end else 119, len(calendar) - 9):
             if calendar[end-1] in excluded or not set(calendar[end-119:end+10]).issubset(data):
                 continue
             theme = classify([data[d] for d in calendar[end-60:end]], is_index)
@@ -250,9 +275,16 @@ def select(quotes, calendar, universe, quotas, excluded):
         pool = pools[group, theme]
         if not pool:
             raise ValueError(f"Insufficient non-overlapping windows for {group} {theme}")
-        ticker, end = min(pool, key=lambda x: (
-            original and not picks and identifier(x[0], calendar[x[1]-1]) != FEATURED,
-            by_symbol[x[0]], by_year[calendar[x[1]-1][:4]]))
+        if first_end:
+            # In a single year most eligible dates must be used. Prefer the
+            # least contested dates and symbols to leave other pools viable.
+            dates = Counter(e for k in remaining for _, e in pools[k])
+            symbols = Counter(s for k in remaining for s, _ in pools[k])
+            ticker, end = min(pool, key=lambda x: dates[x[1]] + symbols[x[0]])
+        else:
+            ticker, end = min(pool, key=lambda x: (
+                original and not picks and identifier(x[0], calendar[x[1]-1]) != FEATURED,
+                by_symbol[x[0]], by_year[calendar[x[1]-1][:4]]))
         day = calendar[end-1]
         by_symbol[ticker] += 1
         by_year[day[:4]] += 1
@@ -296,6 +328,9 @@ def verify(cases, market):
     blob = json.dumps(original, sort_keys=True, separators=(",", ":")).encode()
     if hashlib.sha256(blob).hexdigest() != ORIGINAL_HASH:
         raise ValueError("Original 720 cases changed")
+    blob = json.dumps(cases[:LEGACY_COUNT], sort_keys=True, separators=(",", ":")).encode()
+    if hashlib.sha256(blob).hexdigest() != LEGACY_HASH:
+        raise ValueError("Original 1,080 cases changed")
     if (cases, market) != build(SNAPSHOT):
         raise ValueError("Data files differ from the frozen snapshot")
     data = {t[2:]: {r[0]: r for r in records} for t, records in history(SNAPSHOT).items()}
@@ -312,13 +347,15 @@ def verify(cases, market):
 
 def check(cases, market):
     calendar = sorted(market)
-    assert len(calendar) == 1699
+    assert calendar[-1] == LAST_SESSION
+    assert all(c["bars"][59][0].startswith("2026-") for c in cases[LEGACY_COUNT:])
     assert all(len(row) == 4 and all(0 < v < math.inf for v in row) for row in market.values())
     names = {t[2:]: name for t, name in UNIVERSE.items()}
     tickers = {t[2:]: t for t in UNIVERSE}
     assert {c["symbol"] for c in cases} == set(tickers)
     for entries, key, quotas in ((cases[:720], "kind", BASE_COUNTS),
-                                 (cases[720:], "board", EXTRA_COUNTS)):
+                                 (cases[720:LEGACY_COUNT], "board", EXTRA_COUNTS),
+                                 (cases[LEGACY_COUNT:], "board", UPDATE_COUNTS)):
         assert Counter((c[key], c["theme"]) for c in entries) == {
             (group, theme): count for group, count in quotas.items() for theme in THEMES}
     ids, cuts, seen = set(), set(), set()
@@ -344,7 +381,7 @@ def check(cases, market):
         for day, o, h, l, c, v in bars:
             current = date.fromisoformat(day)
             assert last is None or 0 < (current - last).days <= 12
-            assert current.weekday() < 5 and 2019 <= current.year <= 2025
+            assert current.weekday() < 5 and "2019-01-01" <= day <= LAST_SESSION
             assert (ticker, day) not in seen
             if ticker == INDEX:
                 assert market[day][:2] == [v, c]

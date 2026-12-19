@@ -14,6 +14,7 @@ import { N, allStudies, boardNames, changeClass, signed, studyNames } from './en
 import { quotes, type Quotes } from './quotes.ts'
 import type { Preferences, Study, Tape } from './types'
 import { Menu, Modal } from './ui.tsx'
+import './dailyChart.css'
 
 const colors: Record<number, string> = {
   5: 'var(--ma5)',
@@ -37,10 +38,21 @@ const line = (series: (number | null)[], x: (i: number) => number, y: (v: number
   series.flatMap((v, i) => (v === null ? [] : [x(i) + ',' + y(v)])).join(' ')
 const toggle = <T,>(a: T[], n: T) => (a.includes(n) ? a.filter((i) => i !== n) : [...a, n])
 const rel = (i: number) => (i === N - 1 ? 'T' : i > N - 1 ? 'T+' + (i - N + 1) : 'T−' + (N - 1 - i))
+type Trade = { day: number; action: 'buy' | 'sell' }
+const tradeName = { buy: '模拟买入', sell: '模拟卖出' }
+const tradeLabel = ({ day, action }: Trade, open: number) =>
+  `T+${day} 开盘${tradeName[action]} ${fixed(open)}`
 
 type ChartProps = {
   tape: Tape
   reveal: number
+  walk?: {
+    total: number
+    complete: boolean
+    marks: Trade[]
+    focus?: { day: number }
+    levels?: { stop?: number; take?: number }
+  }
   prefs: Preferences
   setPrefs: (v: Partial<Preferences>) => void
   starred: boolean
@@ -113,12 +125,19 @@ function ChartOptions({ prefs, setPrefs }: Pick<ChartProps, 'prefs' | 'setPrefs'
   )
 }
 
-export function Chart({ tape, reveal, prefs, setPrefs, starred, star, skip }: ChartProps) {
+export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip }: ChartProps) {
   const [expanded, expand] = useState(false)
   const [pin, lock] = useState<number | null>(null)
   useLayoutEffect(() => lock(null), [tape, reveal])
-  const name = reveal ? tape.name + ' ' + tape.symbol : '匿名行情'
-  const kind = reveal ? boardNames[tape.board] : tape.kind === 'index' ? '指数' : '个股'
+  const focus = walk?.focus
+  // A row selection is a one-time request. Manual navigation owns the cursor afterwards.
+  useLayoutEffect(() => {
+    lock(focus && Number.isInteger(focus.day) ? N - 1 + Math.max(0, Math.min(focus.day, reveal)) : null)
+  }, [focus])
+  // A new candle in a walk reveals prices only. Identity and dates wait for review.
+  const identified = walk ? walk.complete : reveal > 0
+  const name = identified ? tape.name + ' ' + tape.symbol : '匿名行情'
+  const kind = identified ? boardNames[tape.board] : tape.kind === 'index' ? '指数' : '个股'
   const controls = (
     <div className="row chart-actions">
       <ChartOptions prefs={prefs} setPrefs={setPrefs} />
@@ -153,6 +172,8 @@ export function Chart({ tape, reveal, prefs, setPrefs, starred, star, skip }: Ch
       key={tape.id + reveal}
       tape={tape}
       reveal={reveal}
+      walk={walk}
+      identified={identified}
       prefs={prefs}
     />
   )
@@ -160,10 +181,10 @@ export function Chart({ tape, reveal, prefs, setPrefs, starred, star, skip }: Ch
     <section className="card chart-card">
       <div className="row between chart-head">
         <div className="row chart-name">
-          {!reveal && <EyeOff className="eye" size={19} />}
+          {!identified && <EyeOff className="eye" size={19} />}
           <h2>{name}</h2>
           <span className="symbol-type">{kind} · 日 K</span>
-          {!reveal && <span className="count muted">60 个交易日</span>}
+          {!identified && <span className="count muted">{N + reveal} 个交易日</span>}
         </div>
         {controls}
       </div>
@@ -400,10 +421,16 @@ type Marker = { i: number }
 function Plot({
   tape,
   reveal,
+  walk,
+  identified,
   prefs,
   pin,
   lock,
-}: Pick<ChartProps, 'tape' | 'reveal' | 'prefs'> & { pin: number | null; lock: (n: number | null) => void }) {
+}: Pick<ChartProps, 'tape' | 'reveal' | 'walk' | 'prefs'> & {
+  identified: boolean
+  pin: number | null
+  lock: (n: number | null) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [{ width: w, height: h }, size] = useState({ width: 740, height: 500 })
   const [hover, track] = useState<Marker | null>(null)
@@ -412,6 +439,9 @@ function Plot({
   const end = bars.length - 1
   const cursor = pin ?? hover?.i ?? null
   const a = cursor ?? end
+  const origin = walk ? '起始日' : '判断日'
+  const trades = walk?.marks.filter(({ day }) => day > 0 && day <= reveal)
+  const activeTrade = trades?.find(({ day }) => day === a - N + 1)
   const step = (change: number) => {
     lock(Math.min(end, Math.max(0, a + change)))
     track(null)
@@ -421,6 +451,9 @@ function Plot({
     track(null)
   }
   useLayoutEffect(() => {
+    // A new date range can replace the entire plot on a narrow screen.
+    // Measure before first paint instead of briefly drawing the desktop width.
+    size(ref.current!.getBoundingClientRect())
     const observer = new ResizeObserver(([entry]) => size(entry.contentRect))
     observer.observe(ref.current!)
     return () => observer.disconnect()
@@ -449,7 +482,9 @@ function Plot({
   const compact = w < 540
   const right = w - (compact ? 43 : 57)
   const pad = 3
-  const dx = (right - pad) / (bars.length + (reveal ? 0.6 : compact ? 4.5 : 5))
+  // Reserve the full walk from day zero so advancing doesn't shift previous candles.
+  const slots = walk ? N + walk.total + 0.6 : bars.length + (reveal ? 0.6 : compact ? 4.5 : 5)
+  const dx = (right - pad) / slots
   const x = (i: number) => pad + dx * (i + 0.55)
   const scale = { x, bw: Math.max(1.5, dx * 0.69), right, w }
   const axis = h - 23,
@@ -462,6 +497,7 @@ function Plot({
     return { study, start, top: start + (compact ? 18 : 21), base: start + panelH - 4 }
   })
   const cutoff = x(N - 0.5) + dx * 0.13
+  const through = walk && reveal < walk.total ? cutoff + dx * reveal : right
   const min = Math.min(...bars.map((b) => b[3])),
     max = Math.max(...bars.map((b) => b[2]))
   const values = ma.flatMap((m) => m.values.filter((v) => v !== null))
@@ -484,20 +520,56 @@ function Plot({
   }
   const cx = x(a)
   const priceY = y(prices[a])
-  const date = reveal ? tape.bars[a][0] : rel(a)
-  const labelW = reveal ? 83 : 46
+  const date = identified ? tape.bars[a][0] : rel(a)
+  const labelW = identified ? 83 : 46
   const labelX = Math.max(0, Math.min(cx - labelW / 2, w - labelW))
+  const extrema = [max, min].map((value, j) => {
+    const px = x(bars.findIndex((b) => b[j === 0 ? 2 : 3] === value))
+    return { value, px, py: y(value) + (j ? 1 : -1), side: px > right * 0.65 ? -1 : 1 }
+  })
+  // Plan prices never participate in the axis bounds. Look for open space on the
+  // left of the plot, keeping labels off candles, averages, extrema and the right scale.
+  const levels = (['stop', 'take'] as const).flatMap((kind) => {
+    const value = walk?.levels?.[kind]
+    if (value === undefined || !Number.isFinite(value) || value < bottom || value > top) return []
+    const label = (kind === 'stop' ? '止损 ' : '止盈 ') + fixed(value)
+    return [{ kind, label, py: y(value) }]
+  })
+  const labelSlot = (py: number) => {
+    if (w < 430 || py < first + 8 || py > boundary - 10) return
+    if (levels.length === 2 && Math.abs(levels[0].py - levels[1].py) < 17) return
+    return [5, 90, 175].find((left) => {
+      if (extrema.some((e) => Math.abs(py - e.py) < 16 && Math.abs(left + 40 - (e.px + 36 * e.side)) < 80)) return false
+      return bars.every((b, i) => {
+        if (x(i) < left - dx || x(i) > left + 80 + dx) return true
+        if (y(b[2]) - 10 < py && y(b[3]) + 10 > py) return false
+        const near = (v: number | null) => v != null && Math.abs(y(v) - py) < 8
+        return !near(reference[i]) && !ma.some((m) => near(m.values[i]))
+      })
+    })
+  }
   return (
     <>
-      {reveal > 0 && (
-        <div className="date-line">
-          <span>
-            {tape.bars[0][0]} 至 {tape.bars[end][0]}
-          </span>
-          <span>判断日 {tape.bars[N - 1][0]}</span>
-          {tape.legacySymbol && <span>原代码 {tape.legacySymbol}</span>}
+      {(identified || walk) && (
+        <div className={identified ? 'date-line' : 'walk-reference'}>
+          {identified && (
+            <>
+              <span>{tape.bars[0][0]} 至 {tape.bars[end][0]}</span>
+              <span>{origin} {tape.bars[N - 1][0]}</span>
+              {tape.legacySymbol && <span>原代码 {tape.legacySymbol}</span>}
+            </>
+          )}
+          {activeTrade && (!identified || cursor !== null) ? (
+            <b className={'walk-trade ' + activeTrade.action}>{tradeLabel(activeTrade, bars[a][1])}</b>
+          ) : !identified && (
+            <>
+              <b className="walk-trade buy">模拟买入</b>
+              <b className="walk-trade sell">模拟卖出</b>
+            </>
+          )}
           <button
             className="jump-day"
+            disabled={!!walk && reveal === 0}
             onClick={() => {
               if (pin === N - 1) release()
               else {
@@ -506,7 +578,7 @@ function Plot({
               }
             }}
           >
-            {pin === N - 1 ? '查看第 ' + reveal + ' 日' : '定位判断日'}
+            {pin === N - 1 && reveal ? '查看第 ' + reveal + ' 日' : '定位' + origin}
           </button>
         </div>
       )}
@@ -603,10 +675,13 @@ function Plot({
           <rect
             x={cutoff}
             y={first}
-            width={Math.max(0, right - cutoff)}
+            width={Math.max(0, through - cutoff)}
             height={axis - first}
             fill={reveal ? 'var(--future)' : 'var(--zone)'}
           />
+          {through < right && (
+            <rect x={through} y={first} width={right - through} height={axis - first} fill="var(--zone)" />
+          )}
           <path
             d={`M${cutoff} ${first}V${axis}`}
             stroke={reveal ? '#e7ad19' : 'var(--line-strong)'}
@@ -622,9 +697,14 @@ function Plot({
             </g>
           ) : (
             <text x={cutoff - 5} y={first - 3} textAnchor="end" style={{ fill: 'var(--ochre)' }}>
-              判断日
+              {origin}
             </text>
           )}
+          {levels.map(({ kind, py, label }) => (
+            <path key={kind} data-level={kind} d={`M0 ${py}H${right}`} aria-label={label}>
+              <title>{label}</title>
+            </path>
+          ))}
           {bars.map(([_, o, hi, lo, c], i) => (
             <g key={i} className="candle">
               <path
@@ -653,21 +733,21 @@ function Plot({
               stroke={colors[m.n]}
             />
           ))}
-          {[max, min].map((v, j) => {
-            const index = bars.findIndex((b) => b[j === 0 ? 2 : 3] === v)
-            const s = x(index) > right * 0.65 ? -1 : 1
-            return (
-              <g key={j} className="extremum" transform={`translate(${x(index)} ${y(v) + (j ? 1 : -1)})`}>
-                <path d={`M0 0h${s * 13}`} stroke="var(--subtle)" />
-                <text x={s * 16} y="4" textAnchor={s === 1 ? 'start' : 'end'}>
-                  {fixed(v)}
-                </text>
-              </g>
-            )
-          })}
+          {extrema.map(({ value, px, py, side }, j) => (
+            <g key={j} className="extremum" transform={`translate(${px} ${py})`}>
+              <path d={`M0 0h${side * 13}`} stroke="var(--subtle)" />
+              <text x={side * 16} y="4" textAnchor={side === 1 ? 'start' : 'end'}>
+                {fixed(value)}
+              </text>
+            </g>
+          ))}
           <g transform={`translate(0 ${y(prices[end])})`}>
             <path d={`M0 0H${right + 2}`} stroke={lastColor} strokeDasharray="4 4" opacity=".65" />
           </g>
+          {levels.map(({ kind, py, label }) => {
+            const left = labelSlot(py)
+            return left !== undefined && <text key={kind} data-level={kind} x={left} y={py + 4}>{label}</text>
+          })}
           <g transform={`translate(0 ${priceY})`}>
             <rect x={right + 1} width={w - right - 1} y="-10.5" height="21" rx="4" fill={tagColor} />
             <text
@@ -687,6 +767,29 @@ function Plot({
             </g>
           ))}
           <path stroke="var(--line)" d={`M0 ${axis}H${right}`} />
+          {trades?.map((trade) => {
+            const i = N - 1 + trade.day
+            const open = bars[i][1]
+            const label = tradeLabel(trade, open)
+            const half = Math.min(6, dx * 0.46)
+            const height = trade.action === 'buy' ? 9 : -9
+            return (
+              <path
+                key={trade.day}
+                data-trade={trade.action}
+                data-day={trade.day}
+                aria-label={label}
+                transform={`translate(${x(i)} ${y(open)})`}
+                d={`M0 0L${-half} ${height}H${half}Z`}
+                stroke="var(--surface)"
+                strokeWidth={compact ? 0.8 : 1.2}
+                strokeLinejoin="round"
+                fill={upColor(trade.action === 'buy')}
+              >
+                <title>{label}</title>
+              </path>
+            )
+          })}
           {cursor !== null && (
             <>
               <path className="hair" d={`M${cx} ${first}V${axis}M0 ${priceY}H${right}`} />

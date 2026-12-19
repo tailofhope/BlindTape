@@ -1,8 +1,9 @@
 import AppKit
+import UniformTypeIdentifiers
 import WebKit
 
 @MainActor
-final class Trainer: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+final class Trainer: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     private var window: NSWindow!
     private let page = Bundle.main.url(forResource: "index", withExtension: "html")!.absoluteURL
 
@@ -14,6 +15,7 @@ final class Trainer: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         ReviewBridge(page: page).install(in: config.userContentController)
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
+        view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = false
 
         let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable]
@@ -39,6 +41,22 @@ final class Trainer: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         guard action.targetFrame?.isMainFrame == true, action.request.url?.absoluteURL == page,
               !action.shouldPerformDownload else { return .cancel }
         return .allow
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        guard frame.isMainFrame, webView.url?.absoluteURL == page,
+              !parameters.allowsMultipleSelection, !parameters.allowsDirectories else { return nil }
+        let picker = NSOpenPanel()
+        picker.message = "导入一个本机 Skill 文件"
+        picker.allowedContentTypes = ["md", "txt"].compactMap { UTType(filenameExtension: $0) }
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        guard await picker.beginSheetModal(for: window) == .OK,
+              let url = picker.url, url.isFileURL, ["md", "txt"].contains(url.pathExtension.lowercased()),
+              let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .volumeIsLocalKey]),
+              info.isRegularFile == true, info.volumeIsLocal == true else { return nil }
+        return [url]
     }
 
     private func makeMenu() -> NSMenu {

@@ -2,16 +2,23 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   anonymize,
+  changeRange,
   dayId,
   draw,
+  drawTraining,
   evaluate,
   groups,
+  hasDraft,
+  inDateRange,
   indicators,
   initial,
+  judgmentDate,
   movingAverage,
+  restorePreferences,
   score,
   stats,
   streak,
+  validRange,
 } from '../src/engine.ts'
 
 function tape(id, kind = 'stock') {
@@ -170,4 +177,87 @@ test('resolving one horizon never clears an outstanding mistake at another horiz
   assert.deepEqual(wrong(), [bank[0]])
   entries.unshift(answer('A', 'down', 3))
   assert.deepEqual(wrong(), [])
+})
+
+function datedTape(id, day, board = 'main') {
+  const t = tape(id, board === 'index' ? 'index' : 'stock')
+  t.board = board
+  // A display window or a future validation day may straddle the filter boundaries.
+  t.bars[59][0] = day
+  t.bars[60][0] = '2027-01-04'
+  return t
+}
+const period = { start: '2026-01-01', end: '2026-12-31' }
+const deck = [
+  datedTape('old', '2025-12-30'),
+  datedTape('first', period.start),
+  datedTape('last', period.end, 'index'),
+  datedTape('later', '2027-01-04', 'star'),
+]
+const byId = new Map(deck.map((t) => [t.id, t]))
+
+test('range uses T only, includes both endpoints and supports open and single-day ranges', () => {
+  assert.equal(judgmentDate(deck[2]), period.end)
+  assert.deepEqual(deck.filter((t) => inDateRange(t, period)), deck.slice(1, 3))
+  const start = period.end
+  assert.deepEqual(deck.filter((t) => inDateRange(t, { start, end: '' })), deck.slice(2))
+  assert.deepEqual(deck.filter((t) => inDateRange(t, { start: '', end: start })), deck.slice(0, 3))
+  assert.deepEqual(deck.filter((t) => inDateRange(t, { start, end: start })), [deck[2]])
+  assert.equal(validRange({ start, end: period.start }), false)
+  assert.equal(validRange({ start: '2026-02-29', end: '' }), false)
+  assert.equal(validRange({ start: '2024-02-29', end: '' }), true)
+})
+
+test('all training queues and empty mode fallback stay in range without filtering the history', () => {
+  const profile = initial('old')
+  profile.entries = [answer('old', 'down'), answer('first', 'up', 3)]
+  profile.stars = ['old', 'last']
+  const scores = score(profile.entries, byId)
+  const pools = groups(deck, scores, profile.stars, period)
+  assert.deepEqual(Object.fromEntries(Object.entries(pools).map(([k, v]) => [k, v.map((t) => t.id)])), {
+    all: ['first', 'last'], main: ['first'], chinext: [], star: [], bse: [],
+    stock: ['first'], index: ['last'], new: ['last'], wrong: ['first'], stars: ['last'],
+  })
+  const wrong = drawTraining(pools, 'wrong', profile, scores)
+  assert.equal(wrong.id, 'first')
+  assert.equal(wrong.retryPeriod, 3)
+  const fallback = drawTraining(pools, 'star', profile, scores)
+  assert.equal(fallback.mode, 'all')
+  assert.equal(fallback.id, 'last')
+  assert.equal(stats(scores).count, 2)
+  assert.equal(drawTraining(groups([], scores, []), 'all', profile, scores), undefined)
+})
+
+test('range change redraws an unanswered tape but keeps a draft or revealed result until the next draw', () => {
+  const profile = initial('old')
+  profile.training.mode = 'star'
+  const next = changeRange(profile, period, deck, [])
+  assert.deepEqual(next.prefs.dateRange, period)
+  assert.ok(inDateRange(byId.get(next.training.id), period))
+  assert.equal(next.training.mode, 'all')
+  assert.equal(profile.training.id, 'old')
+  for (const edit of [{ note: '草稿' }, { direction: 'down' }, { tags: ['均线趋势'] }, { confidence: 75 }]) {
+    const draft = { ...profile.training.draft, ...edit }
+    assert.ok(hasDraft(draft))
+    const current = { ...profile, training: { ...profile.training, draft } }
+    const changed = changeRange(current, period, deck, [])
+    assert.deepEqual(changed.training, current.training)
+    assert.deepEqual(changed.prefs.dateRange, period)
+  }
+  profile.training.resultId = 'revealed'
+  const reviewed = changeRange(profile, period, deck, [])
+  assert.deepEqual(reviewed.training, profile.training)
+  const pools = groups(deck, [], [], reviewed.prefs.dateRange)
+  assert.ok(inDateRange(byId.get(drawTraining(pools, reviewed.training.mode, reviewed, []).id), period))
+})
+
+test('old profiles keep all dates and missing or invalid ranges cannot strand a saved profile', () => {
+  const p = initial('old')
+  assert.deepEqual(restorePreferences(p.prefs, deck), p.prefs)
+  const saved = { ...p.prefs, dateRange: period }
+  assert.deepEqual(restorePreferences(saved, deck), saved)
+  assert.deepEqual(restorePreferences(saved, [deck[0]]), p.prefs)
+  assert.deepEqual(restorePreferences({ ...p.prefs, dateRange: { end: 'invalid' } }, deck), p.prefs)
+  assert.equal(changeRange(p, period, [deck[0]], []), p)
+  assert.equal(changeRange({ ...p, prefs: saved }, undefined, deck, []).prefs.dateRange, undefined)
 })

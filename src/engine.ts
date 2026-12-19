@@ -1,4 +1,4 @@
-import type { Bar, Draft, Entry, Mode, Profile, Study, Tape } from './types'
+import type { Bar, DateRange, Draft, Entry, Mode, Profile, Study, Tape, Training } from './types'
 
 export const N = 60
 export const tags = ['均线趋势', '量价关系', '支撑压力', 'K 线形态', '突破回踩', '技术指标']
@@ -31,18 +31,48 @@ export const modeNames = {
 }
 export const emptyDraft = (): Draft => ({ tags: [], confidence: 70, note: '' })
 
+export function hasDraft(draft: Draft) {
+  return !!(draft.direction || draft.tags.length || draft.note || draft.confidence !== emptyDraft().confidence)
+}
+
+export function inProgress(t: Training) {
+  return hasDraft(t.draft) || !!(t.walk && (t.walk.decisions.length || t.walk.action || t.walk.note || t.walk.take || t.walk.stop))
+}
+
+// Use the trading date at T, independent of both the chart's first day and the selected horizon.
+export const judgmentDate = (t: Tape) => t.bars[N - 1][0]
+export function inDateRange(t: Tape, range?: DateRange) {
+  if (!range) return true
+  const day = judgmentDate(t)
+  return (!range.start || day >= range.start) && (!range.end || day <= range.end)
+}
+
+export function validRange({ start, end }: DateRange) {
+  const valid = (s: string) =>
+    s === '' ||
+    (typeof s === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+      Number.isFinite(Date.parse(s)) &&
+      new Date(s).toISOString().slice(0, 10) === s)
+  return valid(start) && valid(end) && (!start || !end || start <= end)
+}
+
 export function initial(firstId: string): Profile {
   return {
     entries: [],
     stars: [],
-    prefs: { goal: 10, horizon: 5, dark: false, averages: [5, 10, 20, 60], studies: [...allStudies] },
+    prefs: { goal: 10, practice: 'walk', horizon: 5, dark: false, averages: [5, 10, 20, 60], studies: [...allStudies] },
     training: { mode: 'all', id: firstId, draft: emptyDraft(), seen: [firstId] },
   }
 }
 
 // Older profiles only recorded a single study. Show the complete stack when upgrading.
-export function restorePreferences(saved: Profile['prefs']) {
+export function restorePreferences(saved: Profile['prefs'], bank?: Tape[]) {
   const { study, ...rest } = saved as Profile['prefs'] & { study?: Study }
+  const range = rest.dateRange
+  if (range && (!validRange(range) || (bank && !bank.some((t) => inDateRange(t, range))))) {
+    delete rest.dateRange
+  }
   return {
     ...rest,
     studies: Array.isArray(saved.studies)
@@ -59,7 +89,7 @@ export function dayId(d = new Date()) {
   ].join('-')
 }
 
-export function streak(entries: Entry[], now = new Date()) {
+export function streak(entries: Pick<Entry, 'day'>[], now = new Date()) {
   const days = new Set(entries.map((e) => e.day))
   const d = new Date(now)
   if (!days.has(dayId(d))) d.setDate(d.getDate() - 1)
@@ -108,8 +138,9 @@ export function pendingReviews(scores: Scored[]) {
   return pending
 }
 
-export function groups(bank: Tape[], scores: Scored[], stars: string[]) {
-  const done = new Set(scores.map((s) => s.caseId))
+export function groups(bank: Tape[], scores: Scored[], stars: string[], range?: DateRange, walks: { caseId: string }[] = []) {
+  if (range) bank = bank.filter((t) => inDateRange(t, range))
+  const done = new Set([...scores, ...walks].map((s) => s.caseId))
   const pending = pendingReviews(scores)
   return {
     all: bank,
@@ -133,12 +164,35 @@ export function draw(pool: Tape[], mode: Mode, profile: Profile, rng = Math.rand
   const other = pool.length > 1 ? pool.filter((t) => t.id !== id) : pool
   const unseen = other.filter((t) => !currentRound.includes(t.id))
   const next = unseen.length ? unseen : other
-  const done = new Set(profile.entries.map((e) => e.caseId))
+  const done = new Set([...profile.entries, ...(profile.walks ?? [])].map((e) => e.caseId))
   const fresh =
     mode === 'all' || mode === 'stock' || mode in boardNames ? next.filter((t) => !done.has(t.id)) : []
   const candidates = fresh.length ? fresh : next
   const pick = candidates[Math.floor(rng() * candidates.length)]
   return { mode, id: pick.id, draft: emptyDraft(), seen: [...(unseen.length ? currentRound : []), pick.id] }
+}
+
+export function drawTraining(pools: ReturnType<typeof groups>, mode: Mode, profile: Profile, scores: Scored[]) {
+  const target = draw(pools[mode], mode, profile) ?? draw(pools.all, 'all', profile)
+  if (!target) return
+  const retryPeriod = target.mode === 'wrong' ? pendingReviews(scores).get(target.id)?.horizon : undefined
+  return { ...target, retryPeriod }
+}
+
+export function changeRange(profile: Profile, range: DateRange | undefined, bank: Tape[], scores: Scored[]) {
+  if (range && !validRange(range)) return profile
+  const pools = groups(bank, scores, profile.stars, range, profile.walks)
+  if (!pools.all.length) return profile
+  const { training } = profile
+  const next = {
+    ...profile,
+    prefs: { ...profile.prefs, dateRange: range },
+    training: { ...training, seen: [training.id] },
+  }
+  if (!training.resultId && !inProgress(training)) {
+    next.training = drawTraining(pools, training.mode, next, scores)!
+  }
+  return next
 }
 
 export function anonymize(bars: Bar[]) {

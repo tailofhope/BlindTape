@@ -1,0 +1,118 @@
+.practice-switch,.walk-length{display:inline-flex;background:var(--line);border-radius:11px;padding:3px;gap:2px}
+.practice-switch button,.walk-length button{flex:1;color:var(--secondary);font-size:14px;padding:0 16px;height:32px;border-radius:8px}
+.practice-switch button[aria-pressed=true],.walk-length button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:620;box-shadow:0 1px 3px #17202b12}
+.practice-switch button:hover,.walk-length button:hover{color:var(--ink)}
+.records-switch{display:flex;justify-content:center;margin:20px 0 -6px}
+.walk-panel{display:flex;flex-direction:column;padding:clamp(18px,1.85vw,28px);gap:14px;container-type:inline-size}
+.walk-body{display:flex;flex-direction:column;justify-content:space-between;flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;gap:17px;margin:-4px -10px;padding:4px 10px}
+.walk-body>div:first-child>.row:first-child{min-height:31px}
+.walk-panel h2{font-size:21px}
+.walk-length{background:var(--soft);padding:3px;border-radius:9px}
+.walk-length button{height:25px;padding:0 12px;font-size:13px;border-radius:6px}
+.walk-progress{display:flex;gap:5px;margin:14px 0}
+.walk-progress i{flex:1;height:5px;background:var(--line);border-radius:6px}
+.walk-progress .done{background:var(--gold)}
+.walk-progress .now{box-shadow:inset 0 0 0 1.5px var(--gold);background:var(--pale)}
+.walk-quote{font-size:13px;color:var(--secondary);gap:8px}
+.walk-quote b{font-size:15px;color:var(--ink);font-weight:600}
+.walk-position{padding:15px 16px;background:var(--soft);border-radius:13px}
+.walk-position>.row{margin-bottom:12px}
+.walk-position>small,.walk-alert{display:block;margin-top:11px;line-height:1.6}
+.walk-plan{color:var(--secondary)}
+.walk-alert{font-size:13px;font-weight:570;color:var(--ochre);background:var(--pale);padding:6px 8px;border-radius:7px}
+.walk-balances{display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--subtle);gap:6px}
+.walk-balances>div:nth-child(2){text-align:center}
+.walk-balances>div:last-child{text-align:right}
+.walk-balances b{display:block;font-weight:590;font-size:clamp(14px,5.25cqi,17px);margin-top:5px;color:var(--ink)}
+.walk-log{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.walk-log summary{display:flex;align-items:center;gap:3px;cursor:pointer;color:var(--secondary);font-size:12px}
+.walk-log summary::-webkit-details-marker{display:none}
+.walk-log summary span{margin-left:auto;white-space:nowrap;color:var(--ochre)}
+.walk-log[open] summary svg{transform:rotate(90deg)}
+.walk-actions{display:flex;gap:9px;margin-top:12px}
+.walk-actions button{flex:1;background:var(--surface);border:1px solid var(--line-strong);border-radius:11px;color:var(--secondary);font-size:15px;min-height:58px;font-weight:550}
+.walk-actions button svg{color:var(--subtle)}
+.walk-actions button:hover{background:var(--soft)}
+.walk-actions button[aria-pressed=true]{color:var(--ink);background:var(--pale);border-color:#edb903;box-shadow:inset 0 0 0 .5px #edb903}
+.walk-actions button[aria-pressed=true] svg{color:var(--ochre)}
+.walk-plan-edit{margin-top:15px;font-size:13px}
+.walk-plan-edit>.row+.row{margin-top:9px}
+.walk-plan-edit label{flex:1;display:flex;align-items:center;gap:5px;color:var(--secondary);white-space:nowrap}
+.walk-plan-edit input{width:0;flex:1;text-align:center;padding:8px 0;font-size:14px}
+.walk-plan-edit>small{display:block;margin-top:6px}
+.walk-note{display:grid;gap:10px;font-weight:600}
+.walk-note small{margin-left:5px}
+.walk-note textarea{font-size:13px;padding:10px 12px;font-weight:400;min-height:70px;height:clamp(70px,9vh,96px)}
+.walk-submit{text-align:center}
+.walk-submit small{display:block;margin-bottom:10px;line-height:1.45}
+.walk-submit .primary{width:100%;height:50px;font-size:16px}
+.walk-submit .primary:disabled{opacity:1;background:var(--soft);color:var(--muted)}
+.walk-result{container-type:inline-size}
+.walk-review{margin:17px 0;padding:0 0 0 12px;border-left:3px solid var(--gold)}
+.walk-journal{padding:0;margin:5px 0 0;list-style:none}
+.walk-journal li{padding:12px 0 10px;font-size:13px;line-height:1.6}
+.walk-journal li+li{border-top:1px solid var(--line)}
+.walk-journal strong,.walk-journal b{font-weight:570}
+.walk-journal small{display:block}
+.walk-journal li>small{margin-top:3px}
+.walk-journal p{font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap;margin-top:4px}
+.walk-journal em{font-style:normal;color:var(--ochre);margin-left:6px}
+.walk-result .reflection{margin-top:6px}
+.walk-again{display:flex;width:100%;margin:12px 0 2px;color:var(--ochre);background:var(--pale);padding:9px;border-radius:8px;font-size:13px}
+@container(max-width:305px){
+  .walk-actions button{gap:4px;font-size:14px}
+  .walk-actions button svg{width:16px}
+  .walk-position{padding:12px}
+  .walk-log .walk-journal .row{align-items:start;flex-direction:column;gap:1px}
+}
+@media(min-width:856px) and (max-height:810px){
+  .walk-panel{padding:18px 20px;gap:10px}
+  .walk-body{gap:13px}
+  .walk-progress{margin:10px 0}
+  .walk-actions button{min-height:48px}
+  .walk-actions,.walk-plan-edit{margin-top:9px}
+  .walk-note textarea{min-height:56px;height:56px;padding:7px 10px}
+  .walk-position{padding:11px 14px}
+  .walk-submit .primary{height:46px}
+}
+@media(max-width:1030px){
+  .practice-switch button{padding:0 11px;font-size:13px}
+  .training-title .heading{gap:12px}
+  .training-title .progress{width:62px}
+}
+@media(max-width:940px){
+  .training-title .flame,.training-title .practice-tools .vline{display:none}
+}
+@media(max-width:855px){
+  .workspace>.walk-panel{height:auto;gap:20px}
+  .walk-body{overflow:visible;gap:20px}
+  .walk-balances b{font-size:16px}
+}
+@media(max-width:720px){
+  .training-title{flex-wrap:wrap;gap:10px}
+  .training-title .practice-switch{order:3;flex-basis:100%;margin-top:5px}
+  .practice-switch button{height:30px}
+  .records-switch{margin:15px 0 0}
+  .records-switch .practice-switch{width:100%}
+}
+.walk-checks{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--subtle);margin-top:10px}
+.walk-checks small{color:var(--ochre)}
+.result-heading.reversed svg{color:var(--ochre)}
+.result-heading.reversed h2{font-size:17px}
+.walk-position>.walk-plan{display:flex;flex-wrap:wrap;gap:2px 6px}
+.walk-journal button{min-height:24px;border-radius:5px;text-decoration:underline dotted var(--line-strong);text-underline-offset:4px}
+.walk-journal button:hover{background:var(--pale);text-decoration-color:var(--ochre)}
+.walk-note textarea:focus-visible{outline-offset:0}
+@media(min-width:856px) and (max-height:915px){
+  .with-plan .walk-body{gap:12px}
+  .with-plan .walk-progress{margin:9px 0}
+  .with-plan .walk-note{gap:6px}
+  .with-plan .walk-note textarea{height:58px;min-height:58px;padding:7px 10px}
+  .with-plan .walk-position{padding:10px 14px}
+  .with-plan .walk-position>.row{margin-bottom:7px}
+  .with-plan .walk-position>.walk-plan{margin-top:7px}
+  .with-plan .walk-log{margin-top:8px;padding-top:7px}
+  .with-plan .walk-alert{margin-top:7px;padding:4px 6px}
+  .with-plan .walk-actions button{min-height:48px}
+  .with-plan .walk-actions{margin-top:8px}
+}

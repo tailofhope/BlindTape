@@ -1,0 +1,40 @@
+.walk-reference {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.walk-trade {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.walk-trade::before {
+  content: '';
+  border-inline: 5px solid transparent;
+}
+.walk-trade.buy::before { border-bottom: 9px solid var(--red); }
+.walk-trade.sell::before { border-top: 9px solid var(--green); }
+.plot [data-level=stop] { color: var(--green); }
+.plot [data-level=take] { color: var(--red); }
+.plot path[data-level] {
+  stroke: currentColor;
+  stroke-dasharray: 6 4;
+  opacity: .66;
+}
+.plot text[data-level] {
+  fill: color-mix(in srgb, currentColor 75%, var(--ink));
+  font-weight: 550;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+@container (max-width: 530px) {
+  .walk-reference { font-size: 11px; gap: 10px; }
+  .date-line:has(.walk-trade) span { display: none; }
+}

@@ -1,3 +1,7 @@
+import { testWalk } from './walk-browser.mjs'
+import { testPredictions } from './prediction-browser.mjs'
+import { testRange } from './range-browser.mjs'
+import { testGrowth } from './growth-browser.mjs'
 import { chromium } from 'playwright-core'
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
@@ -15,6 +19,7 @@ const browser = await chromium.launch({
 })
 const issues = []
 try {
+  await testWalk(browser, url, bank)
   const page = await browser.newPage({ viewport: { width: 1360, height: 850 } })
   page.setDefaultTimeout(4000)
   page.on('pageerror', (e) => issues.push(e.name))
@@ -55,6 +60,7 @@ try {
       .evaluateAll((els) => els.map((el) => el.dataset.study))
   const all = ['VOL', 'MARKET', 'MACD', 'RSI']
   await page.goto(url)
+  await click('方向预测')
   await see('匿名行情')
   await noLeak()
   await see('最新收盘')
@@ -144,7 +150,10 @@ try {
   await see(first.bars[59][0])
   const actual = first.bars[64][4] - first.bars[59][4]
   assert.ok(actual < 0)
-  await see('判断错误')
+  if ([60, 62].some((i) => first.bars[i][4] > first.bars[59][4])) {
+    await see('中途走高，期末收跌')
+    await see('5 日预测未命中')
+  } else await see('判断错误')
   assert.equal(await activeDay(), 64)
   await click('定位判断日')
   assert.equal(await activeDay(), 59)
@@ -303,6 +312,9 @@ try {
   console.log('PASS targeted practice on all boards and old BSE code lookup')
   assert.deepEqual(issues, [])
   console.log('PASS index practice, cycle, layout at six sizes, dark mode, no network')
+  await testPredictions(browser, url, first)
+  await testRange(browser, url, bank, !values.cases)
+  await testGrowth(browser, url, bank)
 } finally {
   await browser.close()
 }

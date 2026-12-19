@@ -96,6 +96,13 @@ function observe(known: Bar[], tags: string[], warmup: number[]) {
   return { focus, before: facts[focus], metrics, avgVol, nearTop, top, bottom, high, low, close }
 }
 
+// Keep the blind input separate from the review, even when the tape contains future bars.
+export function predictionMetrics(bars: Bar[], warmup: number[] = []) {
+  if (bars.length < CUT) throw new RangeError('预测需要 60 根已知日线')
+  const { 复盘重点, ...metrics } = observe(bars.slice(0, CUT), [], warmup).metrics
+  return metrics
+}
+
 function path(future: Bar[], base: number) {
   const high = Math.max(...future.map((b) => b[2]))
   const low = Math.min(...future.map((b) => b[3]))

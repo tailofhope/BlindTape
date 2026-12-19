@@ -3,8 +3,8 @@ import WebKit
 @MainActor
 final class ReviewBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
     private let page: URL
-    private var clickedAt: TimeInterval?
-    private var busy = false
+    private var lastClick: (time: TimeInterval, action: Review.Action)?
+    private var active: (id: UUID, action: Review.Action, task: Task<Void, Never>)?
 
     init(page: URL) {
         self.page = page
@@ -16,12 +16,17 @@ final class ReviewBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandl
         controller.add(self, contentWorld: .defaultClient, name: "reviewClick")
         controller.addUserScript(WKUserScript(source: """
             document.addEventListener('click', event => {
-              if (event.isTrusted && event.target.closest?.('button[data-blind-ai]')) {
-                window.webkit.messageHandlers.reviewClick.postMessage(true);
-              }
+              if (!event.isTrusted) return;
+              const button = event.target.closest?.('button[data-blind-ai],button[data-blind-predict],button[data-blind-growth]');
+              if (!button || button.disabled) return;
+              const mode = button.getAttribute('data-blind-predict');
+              const action = button.hasAttribute('data-blind-growth') ? 'growth'
+                : mode === null ? 'review' : mode === 'skill' ? 'skill' : 'predict';
+              window.webkit.messageHandlers.reviewClick.postMessage(action);
             }, true);
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "blindAI")
+        controller.add(self, contentWorld: .page, name: "blindCancel")
     }
 
     private func trusted(_ message: WKScriptMessage) -> Bool {
@@ -29,39 +34,52 @@ final class ReviewBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandl
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if trusted(message) && message.name == "reviewClick" {
-            clickedAt = ProcessInfo.processInfo.systemUptime
+        guard trusted(message) else { return }
+        if message.name == "blindCancel", message.body as? Bool == true, let current = active, current.action != .review {
+            current.task.cancel()
+            active = nil
+        } else if message.name == "reviewClick", let raw = message.body as? String,
+           let action = Review.Action(rawValue: raw) {
+            lastClick = (ProcessInfo.processInfo.systemUptime, action)
         }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
-        let click = clickedAt
-        clickedAt = nil
+        let click = lastClick
+        lastClick = nil
         guard trusted(message), message.name == "blindAI", let click,
-              ProcessInfo.processInfo.systemUptime - click < 3 else {
-            replyHandler(nil, "请点击复盘按钮发起请求。")
+              ProcessInfo.processInfo.systemUptime - click.time < 3 else {
+            replyHandler(nil, "请点击预测或复盘按钮发起请求。")
             return
         }
-        guard !busy else {
-            replyHandler(nil, "上一次复盘尚未结束，请稍后再试。")
+        guard active == nil else {
+            replyHandler(nil, "上一次 AI 请求尚未结束，请稍后再试。")
             return
         }
-        guard let request = Review.request(message.body) else {
-            replyHandler(nil, "复盘参数无效，请检查模型名称和密钥。")
+        guard let request = Review.request(message.body, action: click.action) else {
+            replyHandler(nil, "AI 请求参数无效，请检查模型、密钥和 Skill。")
             return
         }
-        busy = true
-        Task {
-            defer { busy = false }
+        let id = UUID()
+        let task = Task {
+            // Cancellation permits an immediate retry. Never unlock the replacement task.
+            defer { if active?.id == id { active = nil } }
             do {
+                try Task.checkCancellation()
                 let text = try await Review.fetch(request)
+                try Task.checkCancellation()
                 replyHandler(text, nil)
             } catch let failure as Review.Failure {
                 replyHandler(nil, failure.message)
+            } catch where Task.isCancelled {
+                replyHandler(nil, click.action == .growth ? "复盘已取消。" : "预测已取消。")
             } catch {
-                replyHandler(nil, "无法连接模型服务，请检查网络后重试。")
+                replyHandler(nil, request.url?.host == "127.0.0.1"
+                    ? "无法连接本机模型，请检查本地服务和端口 1234。"
+                    : "无法连接模型服务，请检查网络后重试。")
             }
         }
+        active = (id, click.action, task)
     }
 }

@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { ArrowRight, ChevronRight, History, Search, Star, Target } from 'lucide-react'
+import { ArrowRight, ChevronRight, History, Search, Sparkles, Star, Target } from 'lucide-react'
+import { providers } from './ai.ts'
+import { GrowthReview, type ReviewOptions } from './GrowthReview.tsx'
+import { predictionMode, predictionOutcome, predictionStats } from './predictionStats.ts'
+import type { Horizon } from './types'
 import {
   type Scored,
   boardNames,
@@ -11,6 +15,7 @@ import {
   statusText,
   tags,
 } from './engine.ts'
+import './predictionStats.css'
 
 type Action = () => void
 function Empty({ start }: { start: Action }) {
@@ -53,7 +58,7 @@ export function HistoryPage({
     if (filter === 'star' ? !stars.includes(e.caseId) : filter !== 'all' && filter !== e.outcome) return false
     if (+horizon !== 0 && +horizon !== e.horizon) return false
     if (dir !== 'all' && dir !== e.direction) return false
-    const { tape } = e
+    const { tape, prediction } = e
     if (board !== 'all' && tape.board !== board) return false
     const haystack = [
       tape.name,
@@ -68,6 +73,19 @@ export function HistoryPage({
       e.note,
       e.reflection,
       e.ai,
+      ...(prediction
+        ? [
+            'AI',
+            providers[prediction.provider].title,
+            prediction.model,
+            predictionMode(prediction),
+            prediction.skill?.name,
+            ...(prediction.skill?.focus ?? []),
+            dirText(prediction.direction),
+            statusText[predictionOutcome(e)!],
+            prediction.reason,
+          ]
+        : []),
     ]
       .join(' ')
       .toLowerCase()
@@ -99,7 +117,7 @@ export function HistoryPage({
               <Search size={18} />
               <input
                 type="search"
-                placeholder="搜索标的、日期、形态、理由或笔记"
+                placeholder="搜索标的、日期、理由、笔记或 Skill"
                 aria-label="搜索训练记录"
                 value={search}
                 onChange={(e) => query(e.target.value)}
@@ -175,6 +193,17 @@ export function HistoryPage({
                       </small>
                     </span>
                     <ChevronRight size={17} />
+                    {e.prediction && (
+                      <span className="record-prediction">
+                        <Sparkles size={14} />
+                        AI {dirText(e.prediction.direction)} · {statusText[predictionOutcome(e)!]}
+                        <b>{predictionMode(e.prediction)}</b>
+                        <span>
+                          {e.prediction.skill && e.prediction.skill.name + ' · '}
+                          {e.prediction.model}
+                        </span>
+                      </span>
+                    )}
                   </button>
                 </div>
               ),
@@ -214,7 +243,78 @@ function Distribution({ title, entries }: { title: string; entries: [string, Sco
     </section>
   )
 }
+
+function PredictionTable({ items, firstOnly }: { items: Scored[]; firstOnly: boolean }) {
+  const [period, setPeriod] = useState<Horizon>()
+  if (!items.some((e) => e.prediction)) return null
+  const groups = predictionStats(items, firstOnly, period)
+  return (
+    <section className="card prediction-table">
+      <div className="row between">
+        <h2 className="row">
+          <Sparkles size={18} />
+          AI 同题对比
+        </h2>
+        <select
+          aria-label="AI 预测周期"
+          value={period ?? ''}
+          onChange={(e) => setPeriod(horizons.find((n) => n === Number(e.target.value)))}
+        >
+          <option value="">全部周期</option>
+          {horizons.map((n) => (
+            <option key={n} value={n}>
+              {n} 日
+            </option>
+          ))}
+        </select>
+      </div>
+      {!groups.length ? (
+        <p>这个周期还没有 AI 预测记录。</p>
+      ) : (
+        <>
+          <table aria-label="AI 与我的同题正确率">
+            <thead>
+              <tr>
+                <th scope="col">预测方式</th>
+                <th scope="col">AI 正确率</th>
+                <th scope="col">我的正确率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map(({ key, provider, model, skill, ai, user }) => (
+                <tr key={key}>
+                  <th scope="row">
+                    {skill?.name ?? '原生 AI'}
+                    {skill && <span>{predictionMode({ skill })}</span>}
+                    <small>
+                      {providers[provider].title} · {model}
+                    </small>
+                  </th>
+                  {[ai, user].map((s, i) => (
+                    <td key={i}>
+                      <b>{s.label}</b>
+                      <small>
+                        {s.wins}/{s.count}
+                      </small>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            {firstOnly ? '每组按题目取首次共同作答。' : '每组统计全部共同作答。'}
+            平盘不计入正确率，各组题目可能不同。
+            {groups.some((g) => g.skill?.focus) && '旧版只使用匹配的分析重点，与完整 Skill 分开统计。'}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
 export function Growth({
+  review,
   items,
   redo,
   start,
@@ -222,6 +322,7 @@ export function Growth({
   errors,
   detail,
 }: {
+  review: ReviewOptions
   detail: (e: Scored) => void
   items: Scored[]
   redo: Action
@@ -258,30 +359,32 @@ export function Growth({
           </div>
         )}
       </div>
-      {items.length === 0 ? (
-        <Empty start={start} />
-      ) : (
+      {!!items.length && (
+        <div className="stat-grid">
+          {[
+            ['已练题目', byId.size, '题库共 ' + bankSize + ' 题'],
+            ['判断正确率', all.label, '答对 ' + all.wins + ' / ' + all.count + ' 题'],
+            [
+              '最近 20 次',
+              recent.label,
+              diff === null
+                ? '已记录 ' + Math.min(20, rows.length) + ' 次'
+                : '较前一组 ' + (diff > 0 ? '+' : '') + diff + ' 个百分点',
+            ],
+            ['待巩固错题', errors, '原周期答对后移出'],
+          ].map(([k, v, tip]) => (
+            <section className="card stat" key={k}>
+              <span>{k}</span>
+              <strong>{v}</strong>
+              <small>{tip}</small>
+            </section>
+          ))}
+        </div>
+      )}
+      <GrowthReview {...review} firstOnly={firstOnly} input={{ mode: 'predict', rows }} />
+      {!items.length ? <Empty start={start} /> : (
         <>
-          <div className="stat-grid">
-            {[
-              ['已练题目', byId.size, '题库共 ' + bankSize + ' 题'],
-              ['判断正确率', all.label, '答对 ' + all.wins + ' / ' + all.count + ' 题'],
-              [
-                '最近 20 次',
-                recent.label,
-                diff === null
-                  ? '已记录 ' + Math.min(20, rows.length) + ' 次'
-                  : '较前一组 ' + (diff > 0 ? '+' : '') + diff + ' 个百分点',
-              ],
-              ['待巩固错题', errors, '原周期答对后移出'],
-            ].map(([k, v, tip]) => (
-              <section className="card stat" key={k}>
-                <span>{k}</span>
-                <strong>{v}</strong>
-                <small>{tip}</small>
-              </section>
-            ))}
-          </div>
+          <PredictionTable items={items} firstOnly={firstOnly} />
           <div className="card advice row">
             <Target />
             <div>

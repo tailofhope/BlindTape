@@ -71,10 +71,13 @@ class ExtensionTest(unittest.TestCase):
         args = ("--symbol", "688981", "--symbol", "bj835185", "--board", "star",
                 "--board", "bse", "--theme", "冲高回落", "--theme", "放量突破",
                 "--seed", 42, "--count", 10)
-        self.assertIn("仅选出 2 题", run(*args, "--output", self.first))
+        self.assertIn("仅选出 3 题", run(*args, "--output", self.first))
         run(*args, "--output", self.second)
         self.assertEqual(self.first.read_bytes(), self.second.read_bytes())
         extra = ext.read_json(self.first)[len(self.base):]
+        # A late December cut now has its final validation bars in January.
+        self.assertTrue(any(c["bars"][59][0] == "2025-12-23" and
+                            c["bars"][-1][0].startswith("2026-") for c in extra))
         self.assertEqual({c["symbol"] for c in extra}, {"688981", "920185"})
         self.assertEqual({c["theme"] for c in extra}, {"冲高回落", "放量突破"})
         for case in extra:

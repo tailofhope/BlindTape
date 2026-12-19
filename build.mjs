@@ -39,7 +39,7 @@ const options = {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://api.deepseek.com https://open.bigmodel.cn; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src https://api.deepseek.com https://open.bigmodel.cn http://127.0.0.1:1234/v1/chat/completions; base-uri 'none'; form-action 'none'">
 <title>BlindTape · 盘感训练</title>
 <link rel="icon" href="data:image/svg+xml;base64,${icon}">
 <style>${content('.css')}</style>

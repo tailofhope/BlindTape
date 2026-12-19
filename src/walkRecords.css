@@ -1,0 +1,42 @@
+.walk-history .filters{flex-wrap:wrap}
+.walk-history .record-info span{min-width:0}
+@media(min-width:856px){
+  .walk-history .record-info{grid-template-columns:1.2fr 1fr 2fr .85fr 130px 24px}
+}
+.walk-exits{margin-top:18px}
+.walk-exits select{font-size:13px;padding:7px 10px}
+.walk-exits p{font-size:13px;color:var(--subtle);margin:8px 0 18px}
+.walk-exit{display:grid;width:100%;grid-template-columns:1.1fr .9fr 1fr 1fr 2fr 18px;gap:12px;text-align:left;padding:18px 0;border-top:1px solid var(--line)}
+.walk-exit:hover{background:var(--soft)}
+.walk-exit span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.walk-exit small{display:block;margin-top:6px}
+.walk-exit span:last-of-type,.walk-exit svg{color:var(--subtle)}
+@media(max-width:855px){
+  .walk-exit{grid-template-columns:1.3fr repeat(3,1fr) 18px}
+  .walk-exit span:last-of-type{display:none}
+}
+@media(max-width:540px){
+  .walk-exits{margin-top:10px}
+  .walk-exit{grid-template-columns:1.2fr repeat(3,1fr) 14px;gap:4px;font-size:13px}
+  .walk-exit small{font-size:11px}
+  .walk-exit span:first-child small{display:none}
+  .walk-exit span:first-child{white-space:normal;overflow-wrap:anywhere}
+  .walk-history .filters button{padding:0 6px}
+  .walk-history .no-match,.walk-exits .no-match{padding:35px 0}
+}
+@media(max-width:369px){
+  .walk-exit{grid-template-columns:1fr 50px 65px 65px 14px;font-size:12px}
+  .walk-history .record-info{grid-template-columns:1fr 54px 65px 13px;font-size:12px}
+}
+.walk-responses{margin-top:18px;padding:22px 24px}
+.walk-responses p{font-size:13px;color:var(--subtle);margin:8px 0 14px}
+.walk-responses table{border-collapse:collapse;text-align:left;width:100%;table-layout:fixed}
+.walk-responses th,.walk-responses td{padding:11px 8px;border-bottom:1px solid var(--line)}
+.walk-responses th{font-weight:550}
+.walk-responses thead th{color:var(--secondary);font-size:13px;background:var(--soft)}
+.walk-responses tbody tr:last-child>*{border-bottom:0}
+.walk-responses td[colspan]{font-size:13px;color:var(--subtle)}
+@media(max-width:720px){
+  .walk-responses{padding:15px 12px;margin-top:10px}
+  .walk-responses th,.walk-responses td,.walk-responses thead th{font-size:12px;padding:10px 1px}
+}

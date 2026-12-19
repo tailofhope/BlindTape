@@ -17,8 +17,23 @@ function near(value, expected, tolerance = 1e-9) {
   assert.ok(Number.isFinite(value) && Math.abs(value - expected) <= tolerance, `${value} vs ${expected}`)
 }
 
+test('the 2026 round appends complete, distinct judgment days and preserves the earlier deck', () => {
+  assert.equal(bank.length, 1290)
+  assert.ok(bank.slice(0, 1080).every((item) => item.bars.at(-1)[0] < '2026-01-01'))
+  const extra = bank.slice(1080)
+  const cuts = extra.map((item) => item.bars[N - 1][0]).sort()
+  assert.equal(new Set(cuts).size, 210)
+  assert.equal(cuts[0], '2026-01-05')
+  assert.equal(cuts.at(-1), '2026-12-04')
+  assert.equal(days.at(-1), '2026-12-18')
+  assert.equal(new Set(extra.map((item) => item.board)).size, 5)
+  for (const tape of extra) {
+    const i = dayIndex.get(tape.bars[N - 1][0])
+    assert.deepEqual(tape.bars.map((b) => b[0]), days.slice(i - N + 1, i + 11))
+  }
+})
+
 test('quotes use prior closes, prior five volumes and current-inclusive rolling averages from bar one', () => {
-  assert.equal(bank.length, 1080)
   for (const tape of bank) {
     const q = quotes(tape, 10)
     const closes = [...tape.warmup, ...tape.bars.map((b) => b[4])]
@@ -105,10 +120,10 @@ test('MACD and RSI match an independent recurrence on unscaled pre-window and vi
   }
 })
 
-test('every reveal is a stable prefix and never reads bars beyond the selected horizon', () => {
+test('each daily reveal is a stable prefix and never reads a future bar', () => {
   for (const tape of bank) {
     const full = quotes(tape, 10)
-    for (const horizon of [0, ...horizons]) {
+    for (let horizon = 0; horizon <= 10; horizon++) {
       const count = N + horizon
       const bars = tape.bars.slice(0, count)
       for (let i = count; i < tape.bars.length; i++) {
