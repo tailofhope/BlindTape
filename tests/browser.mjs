@@ -1,4 +1,8 @@
+import { testLive } from './live-browser.mjs'
 import { testWalk } from './walk-browser.mjs'
+import { testCompare } from './compare-browser.mjs'
+import { testExpectation } from './expect-browser.mjs'
+import { testContext } from './context-browser.mjs'
 import { testChartTools } from './chart-browser.mjs'
 import { testPredictions } from './prediction-browser.mjs'
 import { testRange } from './range-browser.mjs'
@@ -12,6 +16,7 @@ import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({ options: { cases: { type: 'string' } } })
 const bank = JSON.parse(await readFile(values.cases ?? 'src/data/cases.json', 'utf8'))
+const combined = bank.concat(JSON.parse(await readFile('src/data/replays.json', 'utf8')))
 const url = pathToFileURL(resolve('dist/index.html')).href
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -20,6 +25,10 @@ const browser = await chromium.launch({
 })
 const issues = []
 try {
+  await testLive(browser, url, combined)
+  await testCompare(browser, url)
+  await testExpectation(browser, url, bank)
+  await testContext(browser, url, combined)
   await testChartTools(browser, url, bank)
   await testWalk(browser, url, bank)
   const page = await browser.newPage({ viewport: { width: 1360, height: 850 } })
@@ -129,7 +138,7 @@ try {
   await page.keyboard.press('Escape')
   assert.deepEqual(await studies(), ['VOL', 'MARKET', 'MACD'])
   assert.deepEqual((await state()).prefs.averages, [5, 10, 20])
-  await see('上证量')
+  await see('沪市')
   await noLeak()
   await click('放大图表')
   await page.getByRole('dialog').waitFor()
@@ -191,7 +200,7 @@ try {
     const prompt = body.messages[1].content
     for (const term of [first.name, first.symbol, first.id, first.bars[59][0], '唯一字样', dummy])
       assert.ok(!prompt.includes(term))
-    assert.ok(Object.hasOwn(JSON.parse(prompt).metrics, '大盘量相对此前5日均量'))
+    assert.ok(Object.hasOwn(JSON.parse(prompt).metrics, '大盘成交额相对此前5日均值'))
   }
   assert.equal(await page.evaluate((key) => JSON.stringify(localStorage).includes(key), dummy), false)
   await page.reload()

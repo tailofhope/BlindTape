@@ -1,0 +1,28 @@
+.practice-switch button{padding:0 clamp(10px,1.02vw,16px)}
+.training-foot .similar{margin-left:auto}
+.training-foot:has(.similar){flex-wrap:wrap;gap:8px 16px}
+.training-foot:has(.similar)>.row{flex:1;min-width:250px}
+.practice-tools .mode-button+.pop{width:211px}
+.mode-list{display:flex;flex-direction:column;min-width:0}
+.practice-tools .single-mode+.pop{width:min(405px,calc(100vw - 36px));display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.mode-list+.mode-list{border-left:1px solid var(--line);padding-left:5px}
+@media(max-width:440px){
+  .practice-tools .single-mode+.pop{width:212px;display:flex}
+  .mode-list+.mode-list{border-left:none;border-top:1px solid var(--line);padding-left:0}
+}
+@media(max-width:1190px){
+  .training-title .progress{width:62px}
+  .training-title .heading{gap:10px}
+  .training-title .flame,.training-title .practice-tools .vline{display:none}
+}
+@media(max-width:940px){
+  .training-title{flex-wrap:wrap;gap:10px}
+  .training-title .practice-switch{order:3;flex-basis:100%}
+  .practice-switch button{height:32px;padding:0 6px;font-size:13px}
+}
+@media(max-width:440px){
+  .practice-switch button{padding:0 2px;font-size:12px}
+  .training-title .mode-button{max-width:135px}
+  .training-foot .similar{margin-left:0}
+  .training-foot:has(.similar)>.row{flex-basis:100%}
+}

@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import bank from '../src/data/cases.json' with { type: 'json' }
 import market from '../src/data/market.json' with { type: 'json' }
+import amounts from '../src/data/marketAmount.json' with { type: 'json' }
 import { N, horizons, signed } from '../src/engine.ts'
 import { estimatedLimitUp } from '../src/limitUp.ts'
-import { contextMetrics } from '../src/market.ts'
+import { amountSummary, contextMetrics, formatAmount } from '../src/market.ts'
 import { quotes } from '../src/quotes.ts'
 import { analyze } from '../src/review.ts'
 
 const days = Object.keys(market).sort()
 const dayIndex = new Map(days.map((day, i) => [day, i]))
-const volumeByDay = days.map((day) => market[day][0] + market[day][3])
 const meanAt = (values, i, n) => values.slice(i - n + 1, i + 1).reduce((sum, v) => sum + v, 0) / n
 const percent = (value, base) => ((value - base) * 100) / base
 
@@ -104,16 +104,24 @@ test('quotes use prior closes, prior five volumes and current-inclusive rolling 
   }
 })
 
-test('SH and SZ volumes, prior-day changes and rolling averages follow the actual market calendar', () => {
+test('SH and SZ turnover, prior-day changes and rolling averages follow the actual market calendar', () => {
+  assert.deepEqual(Object.keys(amounts).sort(), days)
+  const amountByDay = days.map(date => {
+    const pair = amounts[date]
+    assert.equal(pair.length, 2)
+    assert.ok(pair.every(v => Number.isFinite(v) && v > 0))
+    return pair[0] + pair[1]
+  })
   for (const tape of bank) {
     const q = quotes(tape, 10)
     for (const [i, [date]] of tape.bars.entries()) {
       const j = dayIndex.get(date)
-      const [shVol, sh, sz, szVol] = market[date]
+      const [, sh, sz] = market[date]
+      const [shAmount, szAmount] = amounts[date]
       const prev = market[days[j - 1]]
-      assert.deepEqual(q.market[i], { shVol, sh, sz, szVol, volume: shVol + szVol })
-      assert.equal(q.marketVolume[i], shVol + szVol)
-      near(q.market5[i], meanAt(volumeByDay, j, 5))
+      assert.deepEqual(q.market[i], { shAmount, sh, sz, szAmount, amount: shAmount + szAmount })
+      assert.equal(q.marketAmount[i], shAmount + szAmount)
+      near(q.market5[i], meanAt(amountByDay, j, 5))
       near(q.sessions[i].shChange, percent(sh, prev[1]))
       near(q.sessions[i].szChange, percent(sz, prev[2]))
     }
@@ -121,10 +129,33 @@ test('SH and SZ volumes, prior-day changes and rolling averages follow the actua
     const now = q.market[t]
     const past = q.market[t - 5]
     assert.deepEqual(contextMetrics(tape).metrics, {
-      大盘量相对此前5日均量: (q.marketVolume[t] / q.market5[t - 1]).toFixed(2) + ' 倍',
+      沪深成交额: formatAmount(q.marketAmount[t]),
+      大盘成交额相对此前5日均值: (q.marketAmount[t] / q.market5[t - 1]).toFixed(2) + ' 倍',
       上证近5日涨跌幅: signed((now.sh / past.sh - 1) * 100),
       深成近5日涨跌幅: signed((now.sz / past.sz - 1) * 100),
     })
+  }
+})
+
+test('market amounts use yuan units and missing turnover never falls back to lots or a partial sum', () => {
+  assert.equal(formatAmount(987_654_321_000), '9877 亿元')
+  assert.equal(formatAmount(1e12), '1.00 万亿元')
+  assert.equal(formatAmount(2_348_000_000_000), '2.35 万亿元')
+  assert.equal(formatAmount(null), '—')
+  const tape = bank[0]
+  const date = tape.bars[N - 1][0]
+  const pair = amounts[date]
+  try {
+    amounts[date] = [pair[0]]
+    const q = quotes(tape, 5)
+    assert.equal(q.marketAmount[N - 1], null)
+    assert.deepEqual(q.market5.slice(N - 1, N + 4), Array(5).fill(null))
+    assert.ok(q.market5[N + 4] > 0)
+    assert.equal(amountSummary(tape.bars[N][0]).ratio, null)
+    assert.equal(contextMetrics(tape).metrics.沪深成交额, '—')
+    assert.doesNotMatch(contextMetrics(tape).text, /手|NaN|Infinity/)
+  } finally {
+    amounts[date] = pair
   }
 })
 
@@ -220,5 +251,5 @@ test('a BSE tape crossing the symbol change keeps its own volume separate from t
   assert.ok(i > 0 && i < N)
   const q = quotes(tape, 10)
   assert.equal(q.volume[i], 57960)
-  assert.equal(q.marketVolume[i], market[date][0] + market[date][3])
+  assert.equal(q.marketAmount[i], amounts[date][0] + amounts[date][1])
 })

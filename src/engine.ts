@@ -5,7 +5,7 @@ export const tags = ['均线趋势', '量价关系', '支撑压力', 'K 线形�
 export const horizons = [1, 3, 5, 10] as const
 export const studyNames: Record<Study, string> = {
   VOL: '成交量 VOL',
-  MARKET: '大盘成交量',
+  MARKET: '大盘成交额',
   MACD: 'MACD',
   RSI: 'RSI',
 }
@@ -36,7 +36,9 @@ export function hasDraft(draft: Draft) {
 }
 
 export function inProgress(t: Training) {
-  return !!t.drawings?.length || hasDraft(t.draft) || !!(t.walk && (t.walk.decisions.length || t.walk.action || t.walk.note || t.walk.take || t.walk.stop))
+  const w = t.walk
+  return !!t.drawings?.length || hasDraft(t.draft) || !!(w && (w.decisions.length || w.action || w.note ||
+    w.take || w.stop || w.size || w.expected || w.locked || w.response || w.reason || w.observing || w.live))
 }
 
 // Use the trading date at T, independent of both the chart's first day and the selected horizon.
@@ -138,9 +140,9 @@ export function pendingReviews(scores: Scored[]) {
   return pending
 }
 
-export function groups(bank: Tape[], scores: Scored[], stars: string[], range?: DateRange, walks: { caseId: string }[] = []) {
+export function groups(bank: Tape[], scores: Scored[], stars: string[], range?: DateRange, walks: { caseId: string }[] = [], revealed: string[] = []) {
   if (range) bank = bank.filter((t) => inDateRange(t, range))
-  const done = new Set([...scores, ...walks].map((s) => s.caseId))
+  const done = new Set([...scores, ...walks].map((s) => s.caseId).concat(revealed))
   const pending = pendingReviews(scores)
   return {
     all: bank,
@@ -164,7 +166,7 @@ export function draw(pool: Tape[], mode: Mode, profile: Profile, rng = Math.rand
   const other = pool.length > 1 ? pool.filter((t) => t.id !== id) : pool
   const unseen = other.filter((t) => !currentRound.includes(t.id))
   const next = unseen.length ? unseen : other
-  const done = new Set([...profile.entries, ...(profile.walks ?? [])].map((e) => e.caseId))
+  const done = new Set([...profile.entries, ...(profile.walks ?? [])].map((e) => e.caseId).concat(profile.revealed ?? []))
   const fresh =
     mode === 'all' || mode === 'stock' || mode in boardNames ? next.filter((t) => !done.has(t.id)) : []
   const candidates = fresh.length ? fresh : next
@@ -179,14 +181,14 @@ export function drawTraining(pools: ReturnType<typeof groups>, mode: Mode, profi
   return { ...target, retryPeriod }
 }
 
-export function changeRange(profile: Profile, range: DateRange | undefined, bank: Tape[], scores: Scored[]) {
+export function changeRange(profile: Profile, range: DateRange | undefined, bank: Tape[], scores: Scored[], rangeKey: 'walkRange' | 'dateRange' = 'dateRange') {
   if (range && !validRange(range)) return profile
-  const pools = groups(bank, scores, profile.stars, range, profile.walks)
+  const pools = groups(bank, scores, profile.stars, range, profile.walks, profile.revealed)
   if (!pools.all.length) return profile
   const { training } = profile
   const next = {
     ...profile,
-    prefs: { ...profile.prefs, dateRange: range },
+    prefs: { ...profile.prefs, [rangeKey]: range },
     training: { ...training, seen: [training.id] },
   }
   if (!training.resultId && !inProgress(training)) {

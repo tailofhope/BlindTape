@@ -12,11 +12,14 @@ import {
   SlidersHorizontal,
   Star,
 } from 'lucide-react'
+import { minuteTime, type Interval } from './intraday.ts'
+import { formatAmount } from './market.ts'
 import { N, allStudies, boardNames, changeClass, signed, studyNames } from './engine.ts'
-import { quotes, type Quotes } from './quotes.ts'
-import type { Preferences, Study, Tape } from './types'
+import { formatLots, priceReadout, quotes, type Quotes } from './quotes.ts'
+import type { Bar, Preferences, Study, Tape } from './types'
 import { Menu, Modal } from './ui.tsx'
 import { ChartGuide, type Lesson } from './ChartGuide.tsx'
+import { MarketStrip } from './MarketStrip.tsx'
 import { DrawingBar, DrawingLayer, useDrawingTools, type DrawingTools } from './DrawingTools.tsx'
 import { patterns } from './patterns.ts'
 import { toolNames, type Drawing, type Tool } from './drawings.ts'
@@ -33,23 +36,44 @@ const fixed = (v: number | null) => (v === null ? '—' : v.toFixed(2))
 const precision = (v: number) => (Math.abs(v) > 0 && Math.abs(v) < 0.005 ? v.toFixed(4) : fixed(v))
 const rate = (v: number) =>
   Math.abs(v) > 0 && Math.abs(v) < 0.005 ? (v > 0 ? '+' : '') + precision(v) + '%' : signed(v)
-const lots = (v: number | null) =>
-  v === null
-    ? '—'
-    : v >= 1e8
-      ? (v / 1e8).toFixed(2) + ' 亿手'
-      : v >= 1e4
-        ? (v / 1e4).toFixed(v < 1e5 ? 2 : 1) + ' 万手'
-        : v.toLocaleString('zh-CN') + ' 手'
 const line = (series: (number | null)[], x: (i: number) => number, y: (v: number) => number) =>
   series.flatMap((v, i) => (v === null ? [] : [x(i) + ',' + y(v)])).join(' ')
 const toggle = <T,>(a: T[], n: T) => (a.includes(n) ? a.filter((i) => i !== n) : [...a, n])
 const rel = (i: number) => (i === N - 1 ? 'T' : i > N - 1 ? 'T+' + (i - N + 1) : 'T−' + (N - 1 - i))
-type Trade = { day: number; action: 'buy' | 'sell' }
-const tradeName = { buy: '模拟买入', sell: '模拟卖出' }
-const tradeLabel = ({ day, action }: Trade, open: number) =>
-  `T+${day} 开盘${tradeName[action]} ${fixed(open)}`
+type Trade = { day: number; tick?: number; interval?: Interval; price?: number; action: 'buy' | 'sell'; lots?: number; yuan?: number }
+const tradeCode = { buy: 'B', sell: 'S', both: 'T' }
+const tradeName = { buy: '买入', sell: '卖出', both: '同日买卖' }
 
+function tradeDays(marks: Trade[], reveal: number, bars: Quotes['bars'], liveTick?: number, unit?: number) {
+  const groups = new Map<number, Trade[]>()
+  for (const mark of marks) {
+    const { day, tick } = mark
+    // Only fills already seen on the forming candle can be shown.
+    if (!Number.isInteger(day) || day < 1 || day > reveal + 1) continue
+    if (day > reveal && (liveTick == null || tick == null || tick > liveTick)) continue
+    if (!groups.has(day)) groups.set(day, [])
+    groups.get(day)!.push(mark)
+  }
+  return [...groups].map(([day, fills]) => {
+    const i = N - 1 + day
+    const action = fills.some(t => t.action !== fills[0].action) ? 'both' : fills[0].action
+    const code = tradeCode[action]
+    const details = fills.map(({ action, tick, interval, price, lots, yuan }) => {
+      const when = tick == null ? '开盘' : minuteTime(tick, interval)
+      const count = lots == null ? '' : ' ' + lots + ' 手'
+      const adjusted = price ?? (day <= reveal ? bars[i][1] : undefined)
+      const quote = yuan != null ? fixed(yuan) + ' 元/股' : adjusted == null ? '' :
+        unit != null ? fixed(adjusted * unit) + ' 元（前复权）' : '折算价 ' + fixed(adjusted)
+      return when + ' ' + tradeName[action] + count + ' ' + quote
+    })
+    const label = ['T+' + day + ' ' + code + ' ' + tradeName[action] + ' · 模拟成交', ...details].join('\n')
+    const summary = 'T+' + day + ' ' + (fills.length === 1
+      ? details[0] : tradeName[action] + ' ' + fills.length + ' 笔')
+    return { i, day, action, code, label, summary }
+  })
+}
+
+type CurrentQuote = { price: number; move: number; tick: number; interval?: Interval; bar: Bar; pendingVolume: boolean }
 type ChartProps = {
   drawings?: Drawing[]
   sketch: (items: Drawing[]) => void
@@ -58,6 +82,9 @@ type ChartProps = {
   walk?: {
     total: number
     complete: boolean
+    unit?: number
+    current?: CurrentQuote
+    opening?: number
     marks: Trade[]
     focus?: { day: number }
     levels?: { stop?: number; take?: number }
@@ -147,7 +174,8 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
   const [lesson, learn] = useState<Lesson>(patterns[0])
   const [guideOpen, showGuide] = useState(false)
   const [average, focusAverage] = useState<number>()
-  const data = useMemo(() => quotes(tape, reveal), [tape, reveal])
+  const data = useMemo(() => quotes(tape, reveal, walk?.current), [tape, reveal, walk?.current])
+  const readings = useMemo(() => priceReadout(data, walk?.unit), [data, walk?.unit])
   const tools = useDrawingTools(drawings, data.bars.length, sketch)
   const begin = (tool?: Tool) => {
     lock(null)
@@ -170,6 +198,11 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
     track(null)
     tools.reset()
   }, [tape, reveal])
+  // An inspection made during planning must not mask the new session's quote.
+  const isLive = !!walk?.current
+  useLayoutEffect(() => {
+    if (isLive) { lock(null); track(null) }
+  }, [isLive])
   const focus = walk?.focus
   // A row selection is a one-time request. Manual navigation owns the cursor afterwards.
   useLayoutEffect(() => {
@@ -180,8 +213,8 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
   const name = identified ? tape.name + ' ' + tape.symbol : '匿名行情'
   const kind = identified ? boardNames[tape.board] : tape.kind === 'index' ? '指数' : '个股'
   const guide = guideOpen && (
-    <ChartGuide lesson={lesson} learn={showLesson} draw={begin} data={data} index={guideIndex}
-      day={rel(guideIndex)} prefs={prefs} setPrefs={setPrefs} average={average} />
+    <ChartGuide lesson={lesson} learn={showLesson} draw={begin} data={readings} index={guideIndex}
+      day={data.sessions[guideIndex].forming ? '盘中' : rel(guideIndex)} prefs={prefs} setPrefs={setPrefs} average={average} />
   )
   const controls = (
     <div className="row chart-actions">
@@ -227,6 +260,7 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
       tools={tools}
       learn={showLesson}
       data={data}
+      readings={readings}
       key={tape.id + reveal}
       tape={tape}
       reveal={reveal}
@@ -243,7 +277,7 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
             {!identified && <EyeOff className="eye" size={19} />}
             <h2>{name}</h2>
             <span className="symbol-type">{kind} · 日 K</span>
-            {!identified && <span className="count muted">{N + reveal} 个交易日</span>}
+            {!identified && <span className="count muted">{data.bars.length} 个交易日</span>}
           </div>
           {controls}
         </div>
@@ -264,16 +298,19 @@ export function Chart({ tape, reveal, walk, prefs, setPrefs, starred, star, skip
 }
 
 type Readout = { data: Quotes; a: number }
-function QuoteStrip({ data, a, learn }: Readout & { learn: Learn }) {
-  const { prev, delta, percent, amplitude, volumeRatio, shChange, szChange, fiveDay, limitUp } = data.sessions[a]
+function QuoteStrip({ data, a, learn, current }: Readout & { learn: Learn; current?: CurrentQuote }) {
+  const session = data.sessions[a]
+  const { prev, amplitude, volumeRatio, shChange, szChange, fiveDay, limitUp } = session
   const [, open, high, low, close] = data.bars[a]
+  const delta = current ? (Math.round(current.price * 100) - Math.round(prev * 100)) / 100 : session.delta
+  const percent = current?.move ?? session.percent
   const price = (v: number) => <b className={changeClass(v - prev)}>{fixed(v)}</b>
   return (
-    <div className="quote-strip" aria-label={rel(a) + ' 行情快照'} data-session={a}>
-      <div className={'quote-close ' + changeClass(delta)}>
+    <div className="quote-strip" aria-label={current ? '盘中行情' : rel(a) + ' 行情快照'} data-session={a}>
+      <div className={'quote-close ' + changeClass(percent)}>
         <div>
-          <strong>{fixed(close)}</strong>
-          {limitUp ? (
+          <strong>{fixed(current?.price ?? close)}</strong>
+          {current ? <span>现价（元）</span> : limitUp ? (
             <button className="limit-label" title="查看涨停标记说明" onClick={() => learn('limitUp')}>
               涨停（估算）
             </button>
@@ -284,14 +321,14 @@ function QuoteStrip({ data, a, learn }: Readout & { learn: Learn }) {
             {delta > 0 ? '+' : ''}
             {precision(delta)}
           </b>
-          <b>{rate(percent)}</b>
+          <b>{current ? signed(percent) : rate(percent)}</b>
         </div>
       </div>
       <div className="quote-pairs">
         <div>
           <span>开盘</span>
           {price(open)}
-          <span>昨收</span>
+          <span title={current ? '昨日收盘价，遇除权按今日基准调整' : undefined}>昨收</span>
           <b>{fixed(prev)}</b>
         </div>
         <div>
@@ -301,15 +338,17 @@ function QuoteStrip({ data, a, learn }: Readout & { learn: Learn }) {
           {price(low)}
         </div>
         <div>
-          <span>成交量</span>
-          <b>{lots(data.volume[a])}</b>
-          <span title="当日成交量 ÷ 此前 5 个交易日的平均成交量">量比</span>
-          <b>{fixed(volumeRatio)}</b>
+          <span>{current ? '累计量' : '成交量'}</span>
+          <b>{formatLots(data.volume[a], !!current)}</b>
+          <span title={current ? '已成交手数 ÷ 前 5 个交易日的全天均量' : '当日成交量 ÷ 此前 5 个交易日的平均成交量'}>
+            {current ? '较均量' : '量比'}
+          </span>
+          <b>{fixed(volumeRatio)}{current && volumeRatio != null && ' 倍'}</b>
         </div>
         <div className="indices">
-          <span>上证</span>
+          <span>{current ? '上证昨收' : '上证'}</span>
           <b className={changeClass(shChange)}>{rate(shChange)}</b>
-          <span>深成</span>
+          <span>{current ? '深成昨收' : '深成'}</span>
           <b className={changeClass(szChange)}>{rate(szChange)}</b>
         </div>
         <div className="range">
@@ -324,36 +363,39 @@ function QuoteStrip({ data, a, learn }: Readout & { learn: Learn }) {
 }
 
 type Box = { study: Study; start: number; top: number; base: number }
-function PanelLabel({ data, a, panel, compact, learn }: { panel: Box; compact: boolean; learn: Learn } & Readout) {
+function PanelLabel({ data, a: index, panel, compact, learn }: { panel: Box; compact: boolean; learn: Learn } & Readout) {
   const { study, start } = panel
+  const forming = data.sessions[index].forming
+  const a = study === 'MARKET' ? Math.min(index, data.market.length - 1) : index
   const swatch = (n: number) => <i style={{ background: colors[n] }} />
   const title = studyNames[study] + '说明'
   return (
     <div className="sub-legend legend" style={{ top: start + 1 }} data-study={study}>
       <button className="study-link" aria-label={title} title={title} onPointerDown={(e) => e.stopPropagation()}
         onClick={() => learn(study)}>
-        <strong>{study === 'VOL' ? '成交量' : study === 'MARKET' ? '大盘成交量' : study === 'RSI' ? 'RSI (14)' : 'MACD'}
+        <strong>{study === 'VOL' ? '成交量' : study === 'MARKET' ? studyNames.MARKET : study === 'RSI' ? 'RSI (14)' : 'MACD'}
+          {study === 'MARKET' && forming && '（昨）'}
           {study === 'MACD' && !compact && <small> (12, 26, 9)</small>}
         </strong>
       </button>
       {study === 'VOL' && (
         <>
-          <b>{lots(data.volume[a])}</b>
+          <b>{formatLots(data.volume[a], forming)}</b>
           <span>
-            {swatch(5)}MA5 {lots(data.vol5[a])}
+            {swatch(5)}MA5 {formatLots(data.vol5[a])}
           </span>
         </>
       )}
       {study === 'MARKET' && (
         <>
-          <b>{lots(data.marketVolume[a])}</b>
+          <b>{formatAmount(data.marketAmount[a])}</b>
           <span>
-            {swatch(10)}MA5 {lots(data.market5[a])}
+            {swatch(10)}MA5 {formatAmount(data.market5[a])}
           </span>
           {!compact && (
             <>
-              <span>上证量 {lots(data.market[a].shVol)}</span>
-              <span>深成量 {lots(data.market[a].szVol)}</span>
+              <span>沪市 {formatAmount(data.market[a].shAmount)}</span>
+              <span>深市 {formatAmount(data.market[a].szAmount)}</span>
             </>
           )}
         </>
@@ -386,10 +428,12 @@ function PanelLabel({ data, a, panel, compact, learn }: { panel: Box; compact: b
 
 const upColor = (positive: boolean) => (positive ? 'var(--red)' : 'var(--green)')
 type Scale = { x: (i: number) => number; bw: number; right: number; w: number }
-function barRect(value: number, base: number, i: number, color: string, { x, bw }: Scale) {
+function barRect(value: number, base: number, i: number, color: string, { x, bw }: Scale, formingVolume?: number) {
   return (
     <rect
       key={i}
+      data-forming-volume={formingVolume != null || undefined}
+      data-volume={formingVolume}
       x={x(i) - bw / 2}
       width={bw}
       y={Math.min(base, value)}
@@ -413,9 +457,9 @@ function Subplot({
   const { x, right, w } = scale
   const { study, top, base } = panel
   const height = base - top
-  const { marketVolume, market5, volume, vol5, macd, dif, dea, rsi, bars, sessions } = data
+  const { marketAmount, market5, volume, vol5, macd, dif, dea, rsi, bars, sessions } = data
   const dot = (series: (number | null)[], y: (v: number) => number, color: string) => {
-    if (cursor === null || series[cursor] === null) return null
+    if (cursor === null || series[cursor] == null) return null
     return (
       <circle
         cx={x(cursor)}
@@ -429,23 +473,25 @@ function Subplot({
   }
   if (study === 'VOL' || study === 'MARKET') {
     const market = study === 'MARKET'
-    const values = market ? marketVolume : volume
+    const values = market ? marketAmount : volume
     const avg = market ? market5 : vol5
-    const peak = Math.max(...values, ...avg.map((v) => v ?? 0))
+    const peak = Math.max(1, ...values.map(v => v ?? 0), ...avg.map(v => v ?? 0))
     const y = (v: number) => base - (v / peak) * height
     const color = market ? colors[10] : colors[5]
     return (
       <>
-        {values.map((v, i) =>
+        {values.map((v, i) => v === null ? null :
           barRect(
             y(v),
             base,
             i,
             upColor(market ? sessions[i].shChange >= 0 : bars[i][4] >= bars[i][1]),
             scale,
+            !market && sessions[i].forming ? v : undefined,
           ),
         )}
-        <polyline points={line(avg, x, y)} fill="none" stroke={color} strokeWidth={1.4} />
+        <path d={avg.map((v, i) => v === null ? '' : (avg[i - 1] == null ? 'M' : 'L') + x(i) + ',' + y(v)).join('')}
+          fill="none" stroke={color} strokeWidth={1.4} strokeLinejoin="round" />
         {dot(avg, y, color)}
       </>
     )
@@ -502,6 +548,7 @@ function Plot({
   tools,
   learn,
   data,
+  readings,
 }: Pick<ChartProps, 'tape' | 'reveal' | 'walk' | 'prefs'> & {
   identified: boolean
   pin: number | null
@@ -511,6 +558,7 @@ function Plot({
   tools: DrawingTools
   learn: Learn
   data: Quotes
+  readings: Quotes
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [{ width: w, height: h }, size] = useState({ width: 740, height: 500 })
@@ -519,8 +567,12 @@ function Plot({
   const cursor = pin ?? hover?.i ?? null
   const a = cursor ?? end
   const origin = walk ? '起始日' : '判断日'
-  const trades = walk?.marks.filter(({ day }) => day > 0 && day <= reveal)
-  const activeTrade = trades?.find(({ day }) => day === a - N + 1)
+  const unit = walk?.unit ?? 1
+  const current = a === end ? walk?.current : undefined
+  const marketIndex = Math.min(a, market.length - 1)
+  const trades = tradeDays(walk?.marks ?? [], reveal, bars, walk?.current?.tick, walk?.unit)
+  const markerLabel = '次日开盘 ' + fixed(walk?.opening ?? null)
+  const activeTrade = trades.find(({ i }) => i === a)
   const step = (change: number) => {
     lock(Math.min(end, Math.max(0, a + change)))
     track(null)
@@ -530,13 +582,13 @@ function Plot({
     track(null)
   }
   useLayoutEffect(() => {
-    // A new date range can replace the entire plot on a narrow screen.
-    // Measure before first paint instead of briefly drawing the desktop width.
+    // Opening the toolbar changes plot height. Refresh the hit targets
+    // before the first pointer event, without waiting for ResizeObserver.
     size(ref.current!.getBoundingClientRect())
     const observer = new ResizeObserver(([entry]) => size(entry.contentRect))
     observer.observe(ref.current!)
     return () => observer.disconnect()
-  }, [])
+  }, [tools.open])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.altKey || e.isComposing || document.querySelector('.pop')) return
@@ -576,7 +628,8 @@ function Plot({
   const benchmark = prefs.benchmark
   const reference = benchmark ? market.map((b) => (b[benchmark] / market[0][benchmark]) * 100) : []
   const compact = w < 540
-  const right = w - (compact ? 43 : 57)
+  const widePrice = walk?.unit != null && Math.max(...readings.bars.map(b => b[2]), walk.current?.price ?? 0) >= 950
+  const right = w - (compact ? 43 : 57) - (widePrice ? 8 : 0)
   const pad = 3
   // Reserve the full walk from day zero so advancing doesn't shift previous candles.
   const slots = walk ? N + walk.total + 0.6 : bars.length + (reveal ? 0.6 : compact ? 4.5 : 5)
@@ -593,17 +646,35 @@ function Plot({
     return { study, start, top: start + (compact ? 18 : 21), base: start + panelH - 4 }
   })
   const cutoff = x(N - 0.5) + dx * 0.13
-  const through = walk && reveal < walk.total ? cutoff + dx * reveal : right
+  const shown = bars.length - N
+  const through = walk && shown < walk.total ? cutoff + dx * shown : right
   const min = Math.min(...bars.map((b) => b[3])),
     max = Math.max(...bars.map((b) => b[2]))
   const values = ma.flatMap((m) => m.values.filter((v) => v !== null))
+  if (walk?.opening != null) values.push(walk.opening)
   const low = Math.min(min, ...values, ...reference),
     high = Math.max(max, ...values, ...reference)
   const gap = (high - low || 1) * 0.068
   const bottom = low - gap,
     top = high + gap
-  const y = (p: number) => first + ((top - p) / (top - bottom)) * (boundary - first - 9)
-  const lastColor = upColor(data.sessions[end].percent >= 0)
+  // Keep a slim free row under the lowest wick throughout a walk. Placing
+  // the first order must not resize candles or shift saved drawings.
+  const chartBase = boundary - (walk ? 20 : 9)
+  const y = (p: number) => first + ((top - p) / (top - bottom)) * (chartBase - first)
+  const latest = prices[end]
+  const candle = ([, o, hi, lo, c]: Bar, i: number) => {
+    const forming = data.sessions[i].forming
+    const color = upColor(c >= o)
+    return (
+      <g key={i} className={data.sessions[i].limitUp ? 'candle limit-up' : 'candle'}
+        data-forming={forming || undefined}>
+        <path d={`M${x(i)} ${y(hi)}V${y(lo)}`} stroke={color}
+          strokeWidth={Math.min(forming ? 1.6 : 1.25, scale.bw / 2)} />
+        {barRect(y(o), y(c), i, color, scale)}
+      </g>
+    )
+  }
+  const lastColor = upColor((walk?.current?.move ?? data.sessions[end].percent) >= 0)
   const tagColor = cursor === null ? lastColor : 'var(--ink)'
   const axisPoints = [
     ...(compact ? [0, 19, 39, 59] : [0, 9, 19, 29, 39, 49, 59]),
@@ -628,7 +699,7 @@ function Plot({
   const levels = (['stop', 'take'] as const).flatMap((kind) => {
     const value = walk?.levels?.[kind]
     if (value === undefined || !Number.isFinite(value) || value < bottom || value > top) return []
-    const label = (kind === 'stop' ? '止损 ' : '止盈 ') + fixed(value)
+    const label = (kind === 'stop' ? '止损 ' : '止盈 ') + fixed(value * unit)
     return [{ kind, label, py: y(value) }]
   })
   const labelSlot = (py: number) => {
@@ -644,6 +715,52 @@ function Plot({
       })
     })
   }
+  // Prefer a badge directly below a buy or above a sale. On small charts
+  // several sessions can fit underneath one badge, so clear adjacent wicks,
+  // limit diamonds and previously placed badges before trying another column.
+  const radius = compact ? 7 : 8
+  const pitch = radius * 2 + 2
+  const anchors = trades.length ? bars.map((b, i) => ({
+    px: x(i), high: y(b[2]) - (data.sessions[i].limitUp ? 14 : 0), low: y(b[3]),
+    half: data.sessions[i].limitUp ? Math.max(5, scale.bw / 2) : scale.bw / 2,
+  })) : []
+  const placed: { x: number; y: number }[] = []
+  const badges = trades.slice().reverse().map(trade => {
+    const { px, high, low } = anchors[trade.i]
+    const preferred = trade.action === 'buy' ? 1 : -1
+    const start = Math.min(px, right - radius - 1)
+    let best: { x: number; y: number; cost: number } | undefined
+    for (let shift = 0; shift <= 2; shift++) {
+      if (best && best.cost < shift * pitch * 3) break
+      for (const bx of shift ? [start - shift * pitch, start + shift * pitch] : [start]) {
+        if (bx < radius || bx > right - radius) continue
+        const near = anchors.filter(b => Math.abs(b.px - bx) < radius + b.half + 2)
+        const bounds = [Math.min(high, ...near.map(b => b.high)), Math.max(low, ...near.map(b => b.low))]
+        for (const side of [preferred, -preferred]) {
+          const edge = bounds[side < 0 ? 0 : 1]
+          let by = edge + side * (radius + 4)
+          while (by >= radius + 1 && by <= boundary - radius - 2) {
+            if (!placed.some(b => Math.abs(b.x - bx) < pitch && Math.abs(b.y - by) < pitch) &&
+                !extrema.some(e => Math.abs(e.px + 34 * e.side - bx) < 38 && Math.abs(e.py - by) < 15) &&
+                !(by < first + radius && bx < cutoff + radius && bx > cutoff - 52)) {
+              const cost = shift * pitch * 3 + Math.abs(by - (side < 0 ? high : low)) + (side === preferred ? 0 : 10)
+              if (!best || cost < best.cost) best = { x: bx, y: by, cost }
+              break
+            }
+            by += side * 3
+          }
+        }
+      }
+    }
+    const badge = best ?? { x: start, y: boundary - radius - 1 }
+    if (!best) {
+      const occupied = placed.filter(b => Math.abs(b.y - badge.y) < pitch).sort((a, b) => b.x - a.x)
+      for (const b of occupied) if (Math.abs(b.x - badge.x) < pitch) badge.x = b.x - pitch
+    }
+    placed.push(badge)
+    const py = badge.y < high ? high - 1 : low + 1
+    return { ...trade, px, py, bx: badge.x, by: badge.y }
+  })
   return (
     <>
       {(identified || walk) && (
@@ -655,17 +772,24 @@ function Plot({
               {tape.legacySymbol && <span>原代码 {tape.legacySymbol}</span>}
             </>
           )}
-          {activeTrade && (!identified || cursor !== null) ? (
-            <b className={'walk-trade ' + activeTrade.action}>{tradeLabel(activeTrade, bars[a][1])}</b>
+          {walk?.current && (!activeTrade || cursor === null) ? (
+            <span className="forming-legend">
+              <b>盘中</b>{minuteTime(walk.current.tick, walk.current.interval)}{!compact && ' · 日 K 和成交量随分时更新'}
+            </span>
+          ) : !identified && walk?.opening != null && (!activeTrade || cursor === null) ? (
+            <span className="opening-legend">{markerLabel}{!compact && '　日 K 与指标截至昨日收盘'}</span>
+          ) : activeTrade && (!identified || cursor !== null) ? (
+            <b className="walk-trade" title={activeTrade.label} data-badge={activeTrade.code}>{activeTrade.summary}</b>
           ) : !identified && (
             <>
-              <b className="walk-trade buy">模拟买入</b>
-              <b className="walk-trade sell">模拟卖出</b>
+              <b className="walk-trade" data-badge="B">买入</b>
+              <b className="walk-trade" data-badge="S">卖出</b>
+              <b className="walk-trade" data-badge="T">同日买卖</b>
             </>
           )}
           <button
             className="jump-day"
-            disabled={!!walk && reveal === 0}
+            disabled={!!walk && shown === 0}
             onClick={() => {
               if (pin === N - 1) release()
               else {
@@ -674,11 +798,12 @@ function Plot({
               }
             }}
           >
-            {pin === N - 1 && reveal ? '查看第 ' + reveal + ' 日' : '定位' + origin}
+            {pin === N - 1 && shown ? (walk?.current ? '回到盘中' : '查看第 ' + shown + ' 日') : '定位' + origin}
           </button>
         </div>
       )}
-      <QuoteStrip data={data} a={a} learn={learn} />
+      <QuoteStrip data={readings} a={a} learn={learn} current={current} />
+      <MarketStrip tape={tape} index={marketIndex} previous={!!current} />
       {tools.open && <DrawingBar tools={tools} help={learn} begin={(t) => { release(); tools.begin(t) }} />}
       <div className="plot-head row between">
         <div className="legend">
@@ -686,13 +811,13 @@ function Plot({
             ? ma.map(({ n, values }) => (
                 <button key={n} className="study-link" aria-label={'MA' + n + ' 说明'}
                   title="均线说明" onClick={() => learn('MA', n)}>
-                  <span><i style={{ background: colors[n] }} />MA{n} <b>{fixed(values[a])}</b></span>
+                  <span><i style={{ background: colors[n] }} />MA{n} <b>{fixed(values[a] == null ? null : values[a] * unit)}</b></span>
                 </button>
               ))
             : '均线已隐藏'}
           {benchmark && (
             <button className="study-link benchmark" title="大盘对照说明" onClick={() => learn('benchmark')}>
-              <span><i />{benchmark === 'sh' ? '上证' : '深成'} <b>{fixed(reference[a])}</b></span>
+              <span><i />{benchmark === 'sh' ? '上证' : '深成'}{current && '（昨）'} <b>{walk?.unit != null ? signed(reference[marketIndex] - 100) : fixed(reference[marketIndex])}</b></span>
             </button>
           )}
         </div>
@@ -708,7 +833,7 @@ function Plot({
             <button onClick={release}>回到最新</button>
           </div>
         ) : (
-          <span className="muted normalized">{hover ? '点击锁定 · ← → 逐日查看' : '首日收盘 = 100'}</span>
+          <span className="muted normalized">{hover ? '点击锁定 · ← → 逐日查看' : walk?.unit != null ? '前复权 · 元' : '首日收盘 = 100'}</span>
         )}
       </div>
       <div
@@ -754,7 +879,7 @@ function Plot({
                 <path className="grid" d={`M0 ${y(price)}H${right}`} />
                 {Math.abs(y(price) - priceY) > 17 && (
                   <text x={w - 2} y={y(price) + 4} textAnchor="end">
-                    {fixed(price)}
+                    {fixed(price * unit)}
                   </text>
                 )}
               </g>
@@ -775,18 +900,21 @@ function Plot({
             y={first}
             width={Math.max(0, through - cutoff)}
             height={axis - first}
-            fill={reveal ? 'var(--future)' : 'var(--zone)'}
+            fill={shown ? 'var(--future)' : 'var(--zone)'}
           />
+          {walk?.current && (
+            <rect x={x(end) - dx / 2} y={first} width={dx} height={axis - first} fill="var(--gold)" opacity=".12" />
+          )}
           {through < right && (
             <rect x={through} y={first} width={right - through} height={axis - first} fill="var(--zone)" />
           )}
           <path
             d={`M${cutoff} ${first}V${axis}`}
-            stroke={reveal ? '#e7ad19' : 'var(--line-strong)'}
+            stroke={shown ? '#e7ad19' : 'var(--line-strong)'}
             strokeDasharray="4 4"
-            strokeWidth={reveal ? 1.5 : 1}
+            strokeWidth={shown ? 1.5 : 1}
           />
-          {!reveal ? (
+          {!shown && walk?.opening == null ? (
             <g transform={`translate(${(cutoff + right) / 2} ${boundary / 2})`}>
               <circle r={Math.min(14, (right - cutoff) * 0.4)} fill="var(--surface)" stroke="var(--line)" />
               <text className="question" y={4.5} textAnchor="middle">
@@ -803,16 +931,7 @@ function Plot({
               <title>{label}</title>
             </path>
           ))}
-          {bars.map(([_, o, hi, lo, c], i) => (
-            <g key={i} className={data.sessions[i].limitUp ? 'candle limit-up' : 'candle'}>
-              <path
-                d={`M${x(i)} ${y(hi)}V${y(lo)}`}
-                stroke={upColor(c >= o)}
-                strokeWidth={Math.min(1.25, scale.bw / 2)}
-              />
-              {barRect(y(o), y(c), i, upColor(c >= o), scale)}
-            </g>
-          ))}
+          {(walk?.current ? bars.slice(0, end) : bars).map(candle)}
           {benchmark && (
             <polyline
               points={line(reference, x, y)}
@@ -835,13 +954,15 @@ function Plot({
             <g key={j} className="extremum" transform={`translate(${px} ${py})`}>
               <path d={`M0 0h${side * 13}`} stroke="var(--subtle)" />
               <text x={side * 16} y="4" textAnchor={side === 1 ? 'start' : 'end'}>
-                {fixed(value)}
+                {fixed(value * unit)}
               </text>
             </g>
           ))}
-          <g transform={`translate(0 ${y(prices[end])})`}>
+          <g transform={`translate(0 ${y(latest)})`}>
             <path d={`M0 0H${right + 2}`} stroke={lastColor} strokeDasharray="4 4" opacity=".65" />
           </g>
+          {/* Keep even a small live body visible where moving averages converge. */}
+          {walk?.current && candle(bars[end], end)}
           {levels.map(({ kind, py, label }) => {
             const left = labelSlot(py)
             return left !== undefined && <text key={kind} data-level={kind} x={left} y={py + 4}>{label}</text>
@@ -855,7 +976,7 @@ function Plot({
               y="4"
               style={cursor === null ? undefined : { fill: 'var(--surface)' }}
             >
-              {fixed(prices[a])}
+              {fixed(current?.price ?? readings.prices[a])}
             </text>
           </g>
           {panels.map((panel) => (
@@ -865,29 +986,13 @@ function Plot({
             </g>
           ))}
           <path stroke="var(--line)" d={`M0 ${axis}H${right}`} />
-          {trades?.map((trade) => {
-            const i = N - 1 + trade.day
-            const open = bars[i][1]
-            const label = tradeLabel(trade, open)
-            const half = Math.min(6, dx * 0.46)
-            const height = trade.action === 'buy' ? 9 : -9
-            return (
-              <path
-                key={trade.day}
-                data-trade={trade.action}
-                data-day={trade.day}
-                aria-label={label}
-                transform={`translate(${x(i)} ${y(open)})`}
-                d={`M0 0L${-half} ${height}H${half}Z`}
-                stroke="var(--surface)"
-                strokeWidth={compact ? 0.8 : 1.2}
-                strokeLinejoin="round"
-                fill={upColor(trade.action === 'buy')}
-              >
-                <title>{label}</title>
-              </path>
-            )
-          })}
+          {walk?.opening != null && (
+            <g className="feedback-open-mark" transform={`translate(${x(end + 1)} ${y(walk.opening)})`}
+              aria-label={markerLabel}>
+              <path d="M0 -6L6 0L0 6L-6 0Z" transform={compact ? 'scale(.7)' : undefined}
+                stroke="var(--ink)" strokeWidth={1.25} fill="var(--gold)" />
+            </g>
+          )}
           {data.sessions.map((session, i) => session.limitUp && (
             <g key={i} className="limit-mark" transform={'translate(' + x(i) + ' ' + (y(bars[i][2]) - 8) + ')'}
               aria-label={rel(i) + ' 涨停（估算）'}>
@@ -905,13 +1010,35 @@ function Plot({
               </text>
             </>
           )}
+          {badges.map(({ day, code, px, py, bx, by }) => (
+            <path key={day} className="trade-leader" data-badge={code} d={`M${px} ${py}L${bx} ${by}`} />
+          ))}
+          {badges.map(({ i, action, code, day, label, bx, by }) => (
+            <g key={day} data-trade={action} data-code={code} data-day={day} data-badge={code}
+              transform={`translate(${bx} ${by})`} role="img" aria-label={label}
+              onPointerMove={e => {
+                if (tools.tool || pin !== null) return
+                e.stopPropagation()
+                if (hover?.i !== i) track(i > end ? null : { i })
+              }}
+              onPointerDown={e => {
+                if (tools.tool || e.button !== 0) return
+                e.stopPropagation()
+                if (pin === i || i > end) release()
+                else { lock(i); track(null) }
+              }}>
+              <title>{label}</title>
+              <rect x={-radius} y={-radius} width={2 * radius} height={2 * radius} rx="4" />
+              <text dy=".35em" textAnchor="middle">{code}</text>
+            </g>
+          ))}
           {(tools.open || tools.items.length > 0) && (
-            <DrawingLayer key={tools.tool ?? 'edit'} tools={tools} bars={bars}
-              scale={{ x, y, dx, right, first, base: boundary - 9, top, bottom }} />
+            <DrawingLayer key={tools.tool ?? 'edit'} tools={tools} bars={bars} unit={unit}
+              scale={{ x, y, dx, right, first, base: chartBase, top, bottom }} />
           )}
         </svg>
         {panels.map((panel) => (
-          <PanelLabel key={panel.study} panel={panel} compact={compact} data={data} a={a} learn={learn} />
+          <PanelLabel key={panel.study} panel={panel} compact={compact} data={readings} a={a} learn={learn} />
         ))}
       </div>
     </>

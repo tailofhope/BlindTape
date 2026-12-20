@@ -17,6 +17,21 @@
 .walk-quote b{font-size:15px;color:var(--ink);font-weight:600}
 .walk-position{padding:15px 16px;background:var(--soft);border-radius:13px}
 .walk-position>.row{margin-bottom:12px}
+.walk-account{display:grid;gap:10px;font-variant-numeric:tabular-nums}
+.walk-account .row{flex-wrap:wrap;gap:4px 8px}
+.walk-account>small{line-height:1.65}
+.walk-total,.walk-components,.walk-account-meta{color:var(--secondary);font-size:12px}
+.walk-total span:last-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px;margin-left:auto;justify-content:flex-end}
+.walk-profit{white-space:nowrap;font-weight:600}
+.walk-total .walk-profit{font-size:clamp(15px,5.4cqi,18px)}
+.walk-components{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 10px;border-block:1px solid var(--line);padding:9px 0}
+.walk-components>div:last-child{text-align:right;margin-left:auto}
+.walk-components .walk-profit{display:block;margin-top:4px;font-size:clamp(12px,4.6cqi,15px)}
+.walk-account-meta{color:var(--subtle)}
+.live-journal .walk-lot-trade{align-items:baseline;padding:5px 0}
+.walk-lot-trade+.walk-lot-trade{border-top:1px dashed var(--line)}
+.walk-lot-trade span:last-child{text-align:right;margin-left:auto}
+.walk-lot-trade .walk-profit{display:block}
 .walk-position>small,.walk-alert{display:block;margin-top:11px;line-height:1.6}
 .walk-plan{color:var(--secondary)}
 .walk-alert{font-size:13px;font-weight:570;color:var(--ochre);background:var(--pale);padding:6px 8px;border-radius:7px}
@@ -47,6 +62,14 @@
 .walk-submit small{display:block;margin-bottom:10px;line-height:1.45}
 .walk-submit .primary{width:100%;height:50px;font-size:16px}
 .walk-submit .primary:disabled{opacity:1;background:var(--soft);color:var(--muted)}
+.day-question h3{font-size:17px}
+.day-question p{margin-top:7px;font-size:13px;line-height:1.7;text-wrap:pretty}
+.day-plan .walk-note textarea{height:clamp(68px,10vh,108px)}
+.day-plan .walk-position>.row{flex-wrap:wrap;gap:6px}
+.day-actions{display:grid;grid-template-columns:2fr 3fr;gap:10px;align-items:stretch}
+.day-actions .secondary{height:auto;min-height:44px;border-radius:11px;font-size:15px}
+.day-actions button{padding:0 8px}
+.walk-body>.daily-only{padding:0;line-height:1.45}
 .walk-result{container-type:inline-size}
 .walk-review{margin:17px 0;padding:0 0 0 12px;border-left:3px solid var(--gold)}
 .walk-journal{padding:0;margin:5px 0 0;list-style:none}
@@ -60,10 +83,20 @@
 .walk-result .reflection{margin-top:6px}
 .walk-again{display:flex;width:100%;margin:12px 0 2px;color:var(--ochre);background:var(--pale);padding:9px;border-radius:8px;font-size:13px}
 @container(max-width:305px){
+  .day-actions{gap:7px}
+  .day-actions button{font-size:14px;gap:4px}
+  .day-plan h2{font-size:18px}
+  .day-plan .walk-length button{padding:0 9px}
   .walk-actions button{gap:4px;font-size:14px}
   .walk-actions button svg{width:16px}
   .walk-position{padding:12px}
-  .walk-log .walk-journal .row{align-items:start;flex-direction:column;gap:1px}
+  .walk-log .walk-journal .row:not(.walk-lot-trade){align-items:start;flex-direction:column;gap:1px}
+  .walk-account{gap:7px}
+  .walk-account .row{gap:3px 6px}
+  .walk-components{padding:7px 0}
+  .walk-account-meta{font-size:11px}
+  .live-journal .walk-lot-trade{font-size:12px}
+  .walk-lot-trade small{font-size:11px}
 }
 @media(min-width:856px) and (max-height:810px){
   .walk-panel{padding:18px 20px;gap:10px}
@@ -103,16 +136,39 @@
 .walk-journal button{min-height:24px;border-radius:5px;text-decoration:underline dotted var(--line-strong);text-underline-offset:4px}
 .walk-journal button:hover{background:var(--pale);text-decoration-color:var(--ochre)}
 .walk-note textarea:focus-visible{outline-offset:0}
-@media(min-width:856px) and (max-height:915px){
-  .with-plan .walk-body{gap:12px}
-  .with-plan .walk-progress{margin:9px 0}
-  .with-plan .walk-note{gap:6px}
-  .with-plan .walk-note textarea{height:58px;min-height:58px;padding:7px 10px}
-  .with-plan .walk-position{padding:10px 14px}
+.expectation-summary{background:var(--soft);font-size:13px;border-radius:13px;padding:14px 16px;margin-top:13px}
+.expectation-summary p{font-size:13px;margin:6px 0}
+.expectation-summary b{font-weight:620;color:var(--ink)}
+.expectation-summary small{display:block;line-height:1.55}
+.expectation-summary>small{margin-top:8px}
+.expectation-summary>.row{flex-wrap:wrap;gap:6px 14px}
+.opening-review{padding:7px 9px;margin-top:6px;background:var(--soft);border-radius:8px;line-height:1.5}
+.opening-review small{display:block;color:var(--secondary)}
+.opening-review em{font-style:normal;color:var(--ochre);margin-left:5px}
+.walk-actions:has(button:nth-child(4)) button{flex-direction:column;gap:2px;font-size:13px}
+.walk-actions:has(button:nth-child(4)) button svg{height:16px}
+.walk-journal li>.row{flex-wrap:wrap;gap:1px 6px}
+/* Keep the daily choices and optional note visible above the fixed advance button. */
+@media(min-width:856px) and (max-height:970px){
+  .walk-panel.with-plan,.walk-panel.opening-panel{padding:17px 20px;gap:9px}
+  .with-plan .walk-body,.opening-panel .walk-body{gap:9px}
+  .with-plan .walk-progress,.opening-panel .walk-progress{margin:7px 0}
+  .with-plan .walk-position,.opening-panel .walk-position{padding:9px 12px}
   .with-plan .walk-position>.row{margin-bottom:7px}
-  .with-plan .walk-position>.walk-plan{margin-top:7px}
-  .with-plan .walk-log{margin-top:8px;padding-top:7px}
-  .with-plan .walk-alert{margin-top:7px;padding:4px 6px}
-  .with-plan .walk-actions button{min-height:48px}
-  .with-plan .walk-actions{margin-top:8px}
+  .with-plan .walk-position>.walk-plan{margin-top:6px}
+  .with-plan .walk-log{margin-top:6px;padding-top:6px}
+  .with-plan .walk-alert{margin-top:6px;padding:4px 6px}
+  .with-plan .walk-actions{margin-top:6px}
+  .with-plan .walk-actions button{min-height:42px}
+  .with-plan .walk-plan-edit{margin-top:8px}
+  .with-plan .walk-plan-edit>.row+.row{margin-top:6px}
+  .with-plan .walk-plan-edit input{padding:6px 0}
+  .with-plan .walk-note,.opening-panel .walk-note{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px}
+  .with-plan .walk-note small,.opening-panel .walk-note small{display:block;margin:3px 0 0}
+  .with-plan .walk-note textarea,.opening-panel .walk-note textarea{height:51px;min-height:51px;padding:5px 9px}
+  .opening-panel .walk-actions{margin-top:8px}
+  .opening-panel .walk-actions button{min-height:46px}
+  .opening-panel .opening-context{margin:0}
+  .with-plan .walk-submit small,.opening-panel .walk-submit small{margin-bottom:7px}
+  .with-plan .walk-submit .primary,.opening-panel .walk-submit .primary{height:46px}
 }

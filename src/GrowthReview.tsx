@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ChevronRight, History, LoaderCircle, Sparkles, Table2 } from 'lucide-react'
 import { providers, requestGrowthReview, type Connection } from './ai.ts'
-import { growthSample, type GrowthInput, type GrowthScope } from './growthData.ts'
+import { growthSample, hasAccountDecision, type GrowthInput, type GrowthScope } from './growthData.ts'
 import { loadReports, saveReport, type GrowthReport } from './growthReports.ts'
 import { filterText, periodText, ReportBody, ReportTitle } from './GrowthReport.tsx'
 import { Modal } from './ui.tsx'
@@ -51,6 +51,7 @@ export function GrowthReview({ input, firstOnly, today, ai, settings }: ReviewOp
   const scope: GrowthScope = week ? { kind: 'week' } : { kind: 'last', count: Number(count) }
   const invalid = !week && (!/^\d+$/.test(count) || !Number.isSafeInteger(+count) || +count < 1)
   const sample = invalid ? undefined : growthSample(input, firstOnly, scope, today)
+  const observationOnly = input.mode === 'walk' ? input.rows.filter((row) => !hasAccountDecision(row)).length : 0
   const latest = unsaved ?? archive.reports[0]
   const persist = (report: GrowthReport) => {
     try {
@@ -116,6 +117,7 @@ export function GrowthReview({ input, firstOnly, today, ai, settings }: ReviewOp
               {sample.summary.previous && ' · 上期 ' + sample.summary.previous.题数 + ' 题'}
             </>
           ) : !input.rows.length ? '完成训练后即可复盘。' :
+            observationOnly === input.rows.length ? '暂无含账户决策的推演。' :
             week ? '最近一周没有符合条件的记录，可切换到最近 N 题。' : '暂无符合条件的训练记录。'}
         </span>
         <div className="review-actions row">
@@ -132,6 +134,7 @@ export function GrowthReview({ input, firstOnly, today, ai, settings }: ReviewOp
         </div>
       </div>
       <p className="review-hint">
+        {observationOnly > 0 && '仅做开盘观察的轮次不计入账户报表。'}
         {ai ? '生成报告时，仅向' + (ai.provider === 'local' ? '本机模型' : ' ' + providers[ai.provider].title + ' ') +
           '提供匿名汇总。' : '连接 AI 可生成复盘报告，也可以离线保存报表。'}
         报告和报表仅保存在本机。

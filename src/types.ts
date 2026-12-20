@@ -1,5 +1,7 @@
 import type { WalkDraft, WalkEntry, WalkLength } from './walk'
 import type { Drawing } from './drawings'
+import type { CompareEntry, CompareSession } from './compare'
+import type { Drill } from './drills'
 
 export type Bar = [date: string, open: number, high: number, low: number, close: number, volume: number]
 export type Direction = 'up' | 'down'
@@ -46,18 +48,22 @@ export type Entry = {
 }
 export type Draft = Pick<Entry, 'tags' | 'note' | 'confidence'> & { direction?: Direction }
 export type DateRange = { start: string; end: string }
+export type Practice = 'walk' | 'predict' | 'expect' // 'expect' is read only during migration.
 export type Preferences = {
   goal: number
-  practice?: 'walk' | 'predict'
+  practice?: Practice
   walkLength?: WalkLength
   horizon: Horizon
   dateRange?: DateRange
+  walkRange?: DateRange
+  comparisonRange?: DateRange
   dark: boolean
   averages: number[]
   studies: Study[]
   benchmark?: 'sh' | 'sz'
 }
 export type Training = {
+  drill?: Drill
   drawings?: Drawing[]
   mode: Mode
   id: string
@@ -74,4 +80,10 @@ export type Profile = {
   prefs: Preferences
   training: Training
   paused?: Training
+  pendingWalk?: Training
+  sessions?: Partial<Record<Practice, Training>>
+  compareActive?: boolean
+  compare?: CompareSession
+  comparisons?: CompareEntry[]
+  revealed?: string[]
 }

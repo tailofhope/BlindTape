@@ -1,0 +1,36 @@
+.live-chart {
+  position:relative;
+  flex:1 1 auto;
+  width:100%;
+  height:100%;
+  min-height:175px;
+  max-height:315px;
+  container-type:inline-size;
+}
+.live-chart>svg {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  fill:var(--subtle);
+  font-size:clamp(10px,3.45cqi,12px);
+  font-weight:470;
+  font-variant-numeric:tabular-nums;
+  user-select:none;
+}
+.live-chart .live-grid {
+  stroke:var(--line);
+  fill:none;
+  shape-rendering:crispEdges;
+}
+.live-chart .live-line {
+  stroke:var(--ma10);
+  stroke-width:2;
+  stroke-linejoin:round;
+  stroke-linecap:round;
+  fill:none;
+}
+.live-chart[data-interval="1"] .live-line {stroke-width:1.5}
+.live-chart :is(.live-glow, .live-latest) {pointer-events:none}
+.live-chart [data-live-trade] {cursor:help}
+.live-chart .live-stem {stroke-width:1.2;opacity:.8;pointer-events:none}

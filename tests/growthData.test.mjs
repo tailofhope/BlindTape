@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { N } from '../src/engine.ts'
+import { requestGrowthReview } from '../src/ai.ts'
 import { growthSample, predictGroups, validGrowthMetrics } from '../src/growthData.ts'
 import { simulate } from '../src/walk.ts'
 
@@ -94,7 +95,8 @@ function walk(actions, future) {
   for (const [open, close, volume = 100] of future) {
     bars.push(['', open, Math.max(open, close) + 1, Math.min(open, close) - 1, close, volume])
   }
-  const decisions = actions.map((action) => ({ action, note: 'private-note', ...(action === 'buy' && { stop: 3, take: 3 }) }))
+  const decisions = actions.map((action) => typeof action === 'string'
+    ? { action, note: 'private-note', ...(action === 'buy' && { stop: 3, take: 3 }) } : action)
   return { day: today, created: 1, decisions, summary: simulate({ bars }, decisions) }
 }
 
@@ -115,6 +117,47 @@ test('walk counts one round per question, blocked attempts and first actionable 
       主动卖出: 1, 止损: 2, 止盈: 1, 离场未成交: 1,
     },
   })
+})
+
+const observe = (action, choice) => ({
+  action, note: 'private-close', feedback: { choice, reference: 'high', reason: 'private-opening' },
+})
+
+test('observation-only rounds never count as cash decisions or displace either last-N account period', () => {
+  const prices = Array(5).fill([100, 106])
+  const observed = walk(Array(5).fill(observe('watch', 'join')), prices)
+  const idle = walk(Array(5).fill('watch'), prices)
+  const entered = walk(['buy', 'hold', 'hold', 'hold', 'hold'], prices)
+  assert.equal(growthSample({ mode: 'walk', rows: [observed] }, true, week, today), undefined)
+  const rows = [entered, observed, idle, observed].map((row, created) => ({ ...row, created }))
+  const { summary } = growthSample({ mode: 'walk', rows }, false, last(1), today)
+  assert.equal(summary.current.题数, 1)
+  assert.equal(summary.current.有买入, 0)
+  assert.equal(summary.previous.有买入, 1)
+  assert.equal(summary.previous.盈利轮次, 1)
+})
+
+test('opening choices are never trigger responses or extra fills and only aggregate metrics reach the AI bridge', async (t) => {
+  const rows = [
+    walk(['buy', observe('hold', 'pass'), 'stop', observe('watch', 'join'), 'watch'],
+      [[100, 96], [96, 95], [94, 96], [96, 108], [108, 110]]),
+    walk(['buy', observe('hold', 'wait'), 'hold', 'hold', 'hold'],
+      [[100, 105], [105, 107], [107, 104], [104, 102], [102, 106]]),
+  ]
+  const { summary } = growthSample({ mode: 'walk', rows }, true, week, today)
+  assert.deepEqual(summary.current, {
+    题数: 2, 有买入: 2, 期末持仓: 1, 盈利轮次: 1, 亏损轮次: 1, 买入未成交: 0,
+    止损触线持有: 0, 止损触线离场: 0, 止损触线未成交: 0,
+    止盈触线持有: 0, 止盈触线离场: 0, 止盈触线未成交: 0,
+    主动卖出: 0, 止损: 1, 止盈: 0, 离场未成交: 0,
+  })
+  const postMessage = t.mock.fn(async () => '本期复盘')
+  globalThis.window = { webkit: { messageHandlers: { blindAI: { postMessage } } } }
+  t.after(() => { delete globalThis.window })
+  await requestGrowthReview({ provider: 'local', model: 'demo', apiKey: '' }, summary, new AbortController().signal)
+  const { prompt } = postMessage.mock.calls[0].arguments[0]
+  assert.deepEqual(JSON.parse(prompt), summary)
+  assert.doesNotMatch(prompt, /private|choice|reference|feedback|note|reason/)
 })
 
 test('only integer metrics from the mode-specific allowlist can be restored or sent', () => {

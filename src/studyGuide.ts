@@ -1,4 +1,5 @@
 import type { Quotes } from './quotes'
+import { formatAmount } from './market.ts'
 import type { Preferences } from './types'
 
 export type StudyKey = 'MA' | 'VOL' | 'MARKET' | 'MACD' | 'RSI' | 'benchmark' | 'quote' | 'limitUp'
@@ -21,10 +22,10 @@ export const studyGuide: Record<StudyKey, StudyLesson> = {
     look: 'MA5 是含当天在内的 5 日平均收盘价。MA10、20、60 分别取对应天数。',
     check: '先看均线往哪边走，再看收盘落在哪侧。周期越长，线越平滑，转向也越慢。',
     drill: '找一段价格反弹的走势。收盘站上均线时，均线也开始向上了吗？',
-    reading: ({ ma, prices }, i, { averages }) => {
+    reading: ({ ma, prices, sessions }, i, { averages }) => {
       const n = averages.includes(20) ? 20 : averages[0] ?? 20
       const price = ma.find((m) => m.n === n)?.values[i]
-      return `收盘 ${value(prices[i])} · MA${n} ${value(price ?? null)}`
+      return `${sessions[i].forming ? '现价' : '收盘'} ${value(prices[i])} · MA${n} ${value(price ?? null)}`
     },
   },
   VOL: {
@@ -33,19 +34,21 @@ export const studyGuide: Record<StudyKey, StudyLesson> = {
     check: '量比大于 1 表示比此前平均更活跃。收盘不低于开盘时量柱为红色，收低则为绿色。',
     drill: '找一根明显放量的 K 线，收盘靠近当天最高价，还是留下了长上影？',
     reading: ({ sessions, volume, vol5 }, i) => {
+      if (sessions[i].forming) return volume[i] === null ? '暂无竞价量' :
+        `累计量为前 5 日全天均量的 ${value(sessions[i].volumeRatio)} 倍`
       const avg = vol5[i]
-      const ratio = avg ? value(volume[i] / avg) + ' 倍' : '—'
+      const ratio = avg && volume[i] != null ? value(volume[i] / avg) + ' 倍' : '—'
       return `量比 ${value(sessions[i].volumeRatio)} · 当日量为 MA5 的 ${ratio}`
     },
   },
   MARKET: {
-    name: '大盘成交量',
-    look: '把上证综指与深证成指的成交手数相加，观察沪深整体活跃度。这里不含北交所。',
-    check: '量柱颜色跟随上证相对前收的涨跌。比较两幅量图时，各自对照自己的 5 日均量线。',
-    drill: '找一天标的成交量高过均量线，当天大盘成交量也高过它的均量线吗？',
-    reading: ({ marketVolume, market5 }, i) => {
-      const avg = market5[i]
-      return `沪深 ${value(marketVolume[i] / 1e8)} 亿手 · MA5 ${avg === null ? '—' : value(avg / 1e8) + ' 亿手'}`
+    name: '大盘成交额',
+    look: '每根柱表示沪深两市当日合计成交额，以人民币计，不含北交所。红绿跟随上证综指相对前收的涨跌。',
+    check: 'MA5 是含当天的 5 日平均成交额。市场环境里的倍数用当天成交额除以前 5 日均值。',
+    drill: '找一天标的成交量高过均量线，看看沪深成交额是否也高过自己的 MA5。',
+    reading: ({ marketAmount, market5 }, i) => {
+      const day = Math.min(i, marketAmount.length - 1)
+      return `${day < i ? '昨日' : ''}沪深 ${formatAmount(marketAmount[day])} · MA5 ${formatAmount(market5[day])}`
     },
   },
   MACD: {
@@ -72,12 +75,13 @@ export const studyGuide: Record<StudyKey, StudyLesson> = {
   },
   benchmark: {
     name: '大盘对照',
-    look: '标的和所选指数的首日收盘都折算为 100。指数虚线与标的收盘可以直接比较累计涨跌。',
+    look: '指数虚线从标的首日收盘价出发，按指数的累计涨跌幅绘制。',
     check: '收盘高于虚线，说明从首日算起表现较强。即使两者都跌，跌得少的一方也会在上面。',
     drill: '找一段大盘下行的走势。标的与虚线之间的差距是在扩大，还是缩小？',
     reading: ({ prices, market }, i, { benchmark = 'sh' }) => {
-      const index = (market[i][benchmark] / market[0][benchmark]) * 100
-      return `首日以来 · 标的 ${percent(prices[i] - 100)} · ${benchmark === 'sh' ? '上证' : '深成'} ${percent(index - 100)}`
+      const day = Math.min(i, market.length - 1)
+      const index = (market[day][benchmark] / market[0][benchmark]) * 100
+      return `${day < i ? '首日至昨日' : '首日以来'} · 标的 ${percent((prices[day] / prices[0] - 1) * 100)} · ${benchmark === 'sh' ? '上证' : '深成'} ${percent(index - 100)}`
     },
   },
   quote: {
@@ -96,7 +100,8 @@ export const studyGuide: Record<StudyKey, StudyLesson> = {
     check: '后复权价格难以精确还原实际涨停价，标记可能有误差。仅凭日线也看不出排队能否成交。',
     drill: '对照有标记的 K 线与前一天，开盘到收盘走了多远？成交量有什么变化？',
     reading: ({ sessions }, i) => {
-      const { percent: change, limitUp } = sessions[i]
+      const { percent: change, limitUp, forming } = sessions[i]
+      if (forming) return `盘中 ${percent(change)} · 收盘后再判断涨停`
       return `当日 ${percent(change)} · ${limitUp ? '估算收盘涨停' : '无涨停标记'}`
     },
   },

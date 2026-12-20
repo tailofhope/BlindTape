@@ -46,6 +46,14 @@ test('volume example distinguishes prior five days from the current-inclusive vo
   assert.doesNotMatch(studyGuide.VOL.reading({ sessions: [{ volumeRatio: null }], vol5: [0], volume: [0] }, 0, prefs), /NaN|Infinity/)
 })
 
+test('market guide reports RMB turnover and MA5 separately from the stock volume in lots', () => {
+  const guide = studyGuide.MARKET
+  assert.equal(guide.name, '大盘成交额')
+  const data = { marketAmount: [1.9e12, 935e9], market5: [990e9, null] }
+  assert.equal(guide.reading(data, 0, prefs), '沪深 1.90 万亿元 · MA5 9900 亿元')
+  assert.equal(guide.reading(data, 1, prefs), '沪深 9350 亿元 · MA5 —')
+})
+
 test('the limit example follows the chart flag even for identical percentage changes', () => {
   const sessions = [{ percent: 10, limitUp: false }, { percent: 10, limitUp: true }]
   assert.match(studyGuide.limitUp.reading({ sessions }, 0, prefs), /无涨停标记/)

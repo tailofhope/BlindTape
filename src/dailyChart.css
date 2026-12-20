@@ -5,6 +5,19 @@
   margin-top: 5px;
   font-size: 12px;
 }
+.forming-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--secondary);
+}
+.forming-legend b {
+  color: var(--ochre);
+  background: var(--pale);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-weight: 600;
+}
 .walk-trade {
   display: inline-flex;
   align-items: center;
@@ -13,12 +26,37 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.chart-card [data-badge=B], .expanded [data-badge=B] { --trade-color: #d63844; }
+.chart-card [data-badge=S], .expanded [data-badge=S] { --trade-color: #00846a; }
+.chart-card [data-badge=T], .expanded [data-badge=T] { --trade-color: #7652ce; }
 .walk-trade::before {
-  content: '';
-  border-inline: 5px solid transparent;
+  content: attr(data-badge);
+  background: var(--trade-color);
+  color: white;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 15px;
+  text-align: center;
+  width: 15px;
+  border-radius: 4px;
 }
-.walk-trade.buy::before { border-bottom: 9px solid var(--red); }
-.walk-trade.sell::before { border-top: 9px solid var(--green); }
+.plot .trade-leader {
+  stroke: var(--trade-color);
+  stroke-width: 1.2;
+  opacity: .8;
+  pointer-events: none;
+}
+.plot [data-trade] { cursor: pointer; }
+.plot [data-trade] rect {
+  fill: var(--trade-color);
+  stroke: var(--surface);
+  stroke-width: 1.2;
+}
+.plot [data-trade] text {
+  fill: white;
+  font-size: 11px;
+  font-weight: 750;
+}
 .plot [data-level=stop] { color: var(--green); }
 .plot [data-level=take] { color: var(--red); }
 .plot path[data-level] {
@@ -36,5 +74,11 @@
 }
 @container (max-width: 530px) {
   .walk-reference { font-size: 11px; gap: 10px; }
+  .plot [data-trade] text { font-size: 10px; }
   .date-line:has(.walk-trade) span { display: none; }
+}
+@container (max-width: 330px) {
+  .walk-reference { gap: 5px; }
+  .walk-trade { gap: 3px; }
+  .walk-reference .jump-day { flex-shrink: 0; padding-inline: 5px; }
 }

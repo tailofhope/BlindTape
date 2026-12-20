@@ -37,8 +37,11 @@ export async function testWalk(browser, url, bank) {
     await page.locator('.walk-panel').waitFor()
     await page.evaluate((id) => {
       const p = JSON.parse(localStorage.getItem('blind-tape.v1'))
+      delete p.training.drill
+      p.training.mode = 'all'
       p.training.id = id
       p.training.seen = [id]
+      p.training.walk = { total: 5, decisions: [], note: '', stop: '', take: '' }
       localStorage.setItem('blind-tape.v1', JSON.stringify(p))
     }, t.id)
     await page.reload()
@@ -147,10 +150,7 @@ export async function testWalk(browser, url, bank) {
     await click('逐日推演')
     await click('下一题')
     await click('10 日')
-    for (let i = 0; i < 10; i++) {
-      await click('观望')
-      await next()
-    }
+    for (let i = 0; i < 10; i++) await click('观望一天')
     await see('10 日推演复盘')
     await see('全程观望')
     assert.equal((await state()).walks.length, 3)

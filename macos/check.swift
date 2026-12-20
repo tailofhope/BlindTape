@@ -104,6 +104,12 @@ import Foundation
                                    "model": model, "prompt": prompt], action: action)
         }
         precondition(request() != nil && request(provider: "unknown") == nil)
+        for amount in ["6870 亿元", "3.45 万亿元", "—"] {
+            precondition(request(["metrics": ["沪深成交额": amount, "大盘成交额相对此前5日均值": "0.94 倍"]]) != nil)
+        }
+        for invalid in ["2.00 亿手", "3.45 万亿元 其他信息", "3x45 万亿元"] {
+            precondition(request(["metrics": ["沪深成交额": invalid]]) == nil)
+        }
         for name in ["web-Search", "online", "model:cloud", "m-CLOUD", "sonar"] {
             precondition(request(provider: "local", model: name) == nil)
         }

@@ -5,6 +5,7 @@ import { Modal } from './ui.tsx'
 import type { Entry, Preferences, Profile, Skill, Tape } from './types'
 import { inProgress, horizons, inDateRange, judgmentDate, validRange } from './engine.ts'
 import { readSkill, saveSkills } from './skills.ts'
+import { comparePool, hasSelection } from './compare.ts'
 
 type LibraryProps = {
   skills: Skill[]
@@ -193,28 +194,35 @@ export function Settings({
   bank,
   prefs,
   training,
+  comparing,
+  comparison,
   apply,
   close,
 }: {
   bank: Tape[]
   prefs: Preferences
   training: Profile['training']
+  comparing: boolean
+  comparison?: Profile['compare']
   apply: (n: Partial<Preferences>) => void
   close: () => void
 }) {
   const [goal, set] = useState(prefs.goal)
   const [horizon, choose] = useState(prefs.horizon)
-  const [start, setStart] = useState(prefs.dateRange?.start ?? '')
-  const [end, setEnd] = useState(prefs.dateRange?.end ?? '')
+  const predicting = prefs.practice === 'predict'
+  const currentRange = comparing ? prefs.comparisonRange : predicting ? prefs.dateRange : prefs.walkRange
+  const [start, setStart] = useState(currentRange?.start ?? '')
+  const [end, setEnd] = useState(currentRange?.end ?? '')
   const years = [...new Set(bank.map((t) => judgmentDate(t).slice(0, 4)))].sort().reverse()
   const range = start || end ? { start, end } : undefined
-  const changed = range?.start !== prefs.dateRange?.start || range?.end !== prefs.dateRange?.end
+  const changed = range?.start !== currentRange?.start || range?.end !== currentRange?.end
   const valid = !range || validRange(range)
-  const count = valid ? bank.filter((t) => inDateRange(t, range)).length : 0
+  const count = !valid ? 0 : comparing ? comparePool('综合对照', range).length : bank.filter((t) => inDateRange(t, range)).length
   const error = !valid
     ? '起始日期不能晚于结束日期。'
     : !count ? '该时间范围没有题目，请调整日期。' : ''
-  const keep = training.resultId ? '复盘' : inProgress(training) ? '草稿' : ''
+  const keep = comparing ? comparison?.resultId ? '复盘' : hasSelection(comparison) ? '草稿' : ''
+    : training.resultId ? '复盘' : inProgress(training) ? '草稿' : ''
   return (
     <Modal label="训练设置" onClose={close}>
       <h3>每日目标</h3>
@@ -225,7 +233,7 @@ export function Settings({
           </button>
         ))}
       </div>
-      {prefs.practice === 'walk' ? (
+      {comparing ? <small>完成一组初选和复选计 1 题。三种训练方式共用每日目标。</small> : prefs.practice !== 'predict' ? (
         <small>完成一轮推演计 1 题。推演天数可在每轮起始日选择。</small>
       ) : (
         <>
@@ -247,7 +255,7 @@ export function Settings({
             apply({
               goal,
               ...(horizon !== prefs.horizon && { horizon }),
-              ...(changed && { dateRange: range }),
+              ...(changed && (comparing ? { comparisonRange: range } : predicting ? { dateRange: range } : { walkRange: range })),
             })
             close()
           }
@@ -255,9 +263,10 @@ export function Settings({
       >
         <div className="row between">
           <h3>题库时间范围</h3>
-          <strong aria-live="polite">可用 {count} 题</strong>
+          <strong aria-live="polite">可用 {count} {comparing ? '组' : '题'}</strong>
         </div>
-        <small>按{prefs.practice === 'walk' ? '起始日' : '判断日'} T 筛选，含起止两天。留空的一侧不限。</small>
+        <small>按{!comparing && prefs.practice !== 'predict' ? '起始日' : '判断日'} T 筛选，含起止两天。留空的一侧不限。</small>
+        <small>仅用于{comparing ? '审美训练' : predicting ? '方向预测' : '逐日推演'}。</small>
         <div className="option-row year-options">
           <button
             type="button"
@@ -309,20 +318,28 @@ export function Settings({
 export function Help({
   close,
   count,
+  walkCount,
   stocks,
   indices,
 }: {
   close: () => void
   count: number
+  walkCount: number
   stocks: number
   indices: number
 }) {
   return (
     <Modal label="训练说明" onClose={close}>
+      <h3>审美训练</h3>
+      <p>初选时看日 K，复选时再看次日开盘。两次都选三日累计涨幅最大的股票。以判断日收盘为起点，第 3 个交易日收盘为终点，涨幅相同可并列。三只都没涨时，选「全部放弃」算对。旧版练习可在记录中查看，不计入新统计。</p>
       <h3>逐日推演</h3>
-      <p>从空仓开始，选 5 日或 10 日。每天根据收盘量价做一次决定，只揭开下一根日 K。可以一直观望，卖出后也能重新买入。整轮完成计一题，单独复盘，不计方向正确率。</p>
-      <p>每次买入使用全部模拟资金，卖出全部持仓。止损和止盈以买入价为基准，收盘触线仅提醒。浮亏可以选止损，浮盈可以选止盈，也可主动卖出或继续持有。</p>
-      <p>按次日开盘价模拟执行。无量、全天一字上涨时买入或一字下跌时卖出，按未成交处理，次日重新决定。未计费用、滑点和实际排队情况。指数按点位练习。</p>
+      <p>一轮 5 或 10 个交易日。先看日 K，想找买卖点时点「进入次日分时」。也可以观望或持有一天，直接看到次日收盘。每天收盘后继续判断同一只股票。</p>
+      <p>1 倍速每秒推进 1 分钟，午休自动跳过。可暂停、逐分钟推进、加速至 8 倍或直接到收盘。右侧显示未复权现价和当日累计成交量。换手率按昨日流通股本估算。没有开盘量时，09:31 开始显示量和换手率。</p>
+      <p>每轮模拟本金 100 万元，1 手按 100 股。可直接输入手数，或点「可买」「可卖」填入上限，再点买入或卖出。可分批交易，今天买入的部分下一交易日起可卖。每个时点限一笔，无成交的分钟和收盘后不能下单。</p>
+      <p>成交按已显示的开盘价或分钟收盘价模拟。动效只连接已揭晓的价格，不模拟排队、费用和滑点。卖出按持仓均价计算盈亏，本轮盈亏包含持仓浮动。跨日复权变化按模拟补差处理。</p>
+      <p>左侧浅黄色列是今天的日 K。实体、累计量和指标每分钟更新。影线先跟随已出现的分钟价格，每满 5 分钟补全该段高低点。累计成交量与前 5 日的全天均量比较。日 K 按当前交易日前复权，以元显示。大盘成交额和市值在收盘后更新。</p>
+      <p>分时图逐笔标出 B 买入、S 卖出。日 K 按天合并，当天有买有卖标 T。悬停查看时间、手数和成交价。</p>
+      <p>重练没有完整分时的旧题时，保留原来的日 K 推演。收盘选操作，次日开盘模拟执行。无量、全天一字上涨时买入或一字下跌时卖出，按未成交处理。也可以点「查看次日开盘」只做观察，当天不交易。</p>
       <p>期末持仓按收盘价估值。最大回撤按初始资金和每日收盘净值计算。买入持有对照为首个推进日开盘至最后一天收盘。图中买卖标记对应模拟成交日。</p>
       <h3>方向预测</h3>
       <p>
@@ -330,9 +347,10 @@ export function Help({
         的涨跌。选择依据或写下理由后提交。若收盘持平，完成次数加一，正确率不变。
       </p>
       <h3>怎样读图</h3>
+      <p>点击成交额所在行查看市场环境。总市值和流通 A 股市值按所选日收盘计算，开盘阶段沿用上个已揭晓收盘日。样本涨跌家数仅覆盖题库个股。固定产业对照只用于比较同期表现。</p>
+      <p>部分近期个股可回看已揭晓日的 1 分钟走势。在「逐日推演」中选「竞价观察」，分时图上方可查看实际竞价成交量。只有单独核实过的 09:25 成交量会标为竞价量。</p>
       <p>
-        首日收盘折算为
-        100。红柱表示收盘不低于开盘，绿柱相反。报价颜色按相对昨收的涨跌显示。量比是当天成交量除以前 5
+        方向预测和仅有日 K 的旧推演将首日收盘折算为 100。红柱表示收盘不低于开盘，绿柱相反。报价颜色按相对昨收的涨跌显示。量比是当天成交量除以前 5
         个交易日均量。
       </p>
       <p>
@@ -340,8 +358,8 @@ export function Help({
         回到最新。揭晓后可定位判断日。
       </p>
       <p>
-        「指标」可叠加上证或深成走势，独立开关成交量、大盘成交量、MACD 和
-        RSI。大盘量为上证综指与深成指的行情手数之和，颜色跟随上证相对前收的涨跌。北交所题目也用沪深量能作参照。
+        「指标」可叠加上证或深成走势，独立开关成交量、大盘成交额、MACD 和
+        RSI。大盘成交额取上证综指和深证综指的成交额之和，以人民币计，不含北交所。涨跌幅看上证综指和深证成指，柱子颜色跟随上证相对前收的涨跌。
       </p>
       <h3>画线和图解</h3>
       <p>点「图解」查看《笑傲股市》、蜡烛图与缠论示例。点均线或副图名称查看指标用法，移动光标对照当天读数。关闭图解即可继续答题。</p>
@@ -354,14 +372,15 @@ export function Help({
         选用 Skill 后，模型会收到该文件全文，不执行脚本或加载外部资料。成长分析按模型和 Skill 分开计算同题正确率。
       </p>
       <h3>成长复盘</h3>
-      <p>在「成长分析」选择最近一周（含今天的 7 天）或最近 N 道题，可离线保存报表，或连接 AI 生成带解读的报告。范围按完成时间计算，沿用页面的首答筛选。两种训练的报告分别保存在「历史报告」里，随时可以离线回看。</p>
+      <p>审美训练统计初选、复选和全部放弃。逐日推演中的开盘观察按参与、等待、放弃分别统计开盘至收盘的走势。两类统计均在本机完成。</p>
+      <p>逐日推演和方向预测还可选择最近一周（含今天的 7 天）或最近 N 道题，离线保存报表或连接 AI 生成报告。范围按完成时间计算，沿用页面的首答筛选，报告分别保存在「历史报告」里。</p>
       <h3>题库与复习</h3>
       <p>
-        训练设置可按第 60 根日 K 的判断日筛选题目。所有模式都在所选范围内抽题。训练记录可单独重练范围外的原题，下一题回到所选范围。
+        三种训练方式各自按起始日或判断日筛选题目。训练记录可单独重练范围外的原题，下一题回到所选范围。
       </p>
       <p>
-        {count} 道历史题，含 {stocks} 道个股、{indices}{' '}
-        道指数。可在练习模式中选择沪深主板、创业板、科创板或北交所专项。形态标签仅在揭晓后公布。错题按周期分别追踪，答对原周期才算巩固。成长分析默认只看首次作答。
+        逐日推演有 {walkCount} 道完整分时题。方向预测有 {count} 道历史题，含 {stocks} 道个股、{indices}{' '}
+        道指数。另有 {comparePool('综合对照').length} 组同日审美题。可在练习模式中选择交易板块、形态和短线专项。首板指当日估算涨停且前五日无估算涨停。错题按周期分别追踪。练相似新题会选同类形态、近期量价接近且未见结局的题目。
       </p>
       <p>样本经过筛选，只用于训练。历史方向正确率无法代表未来表现。</p>
       <div className="keys">

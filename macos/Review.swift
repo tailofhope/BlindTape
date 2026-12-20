@@ -96,6 +96,10 @@ enum Review {
                 case "验证期收盘高于判断价", "验证期收盘低于判断价":
                     return action == .review && (0...horizon).contains { value == "\($0) 日" }
                 case "实体占比", "上影占比", "下影占比": return value == "无振幅" || value.matches(#"[0-9]{1,3}%"#)
+                case "沪深成交额":
+                    return value == "—" || value.matches(#"([0-9]{1,5} 亿元|[0-9]{1,2}\.[0-9]{2} 万亿元)"#)
+                case "大盘成交额相对此前5日均值":
+                    return value == "—" || value.matches(#"[0-9]{1,5}\.[0-9]{2} 倍"#)
                 case "判断日量相对此前5日均量", "大盘量相对此前5日均量":
                     return value == "无法比较" || value.matches(#"[0-9]{1,5}\.[0-9]{2} 倍"#)
                 default:

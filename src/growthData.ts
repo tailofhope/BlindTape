@@ -61,6 +61,10 @@ function predictMetrics(rows: Scored[]): Metrics {
   return m
 }
 
+// An observation-only round has no account decisions. A normal full round of
+// watch orders still counts as a deliberate decision to remain out of the market.
+export const hasAccountDecision = (row: Pick<WalkRow, 'decisions'>) => row.decisions.some((d) => !d.feedback)
+
 function walkMetrics(rows: WalkRow[]): Metrics {
   const m: Metrics = { ...empty.walk, 题数: rows.length }
   for (const { decisions, summary } of rows) {
@@ -68,7 +72,12 @@ function walkMetrics(rows: WalkRow[]): Metrics {
     if (summary.holding) m.期末持仓++
     if (summary.change > 0) m.盈利轮次++
     if (summary.change < 0) m.亏损轮次++
-    for (const [i, { action }] of decisions.entries()) {
+    for (const [i, { action, fills }] of decisions.entries()) {
+      // A replay day's action is only its first trade. Count every sale once.
+      if (fills) {
+        m.主动卖出 += fills.filter(fill => fill.action === 'sell').length
+        continue
+      }
       const { blocked } = summary.steps[i]
       if (action === 'buy' && blocked) m.买入未成交++
       if (action === 'stop' || action === 'take' || action === 'sell') {
@@ -128,5 +137,7 @@ export function growthSample(input: GrowthInput, firstOnly: boolean, scope: Grow
         (summary.previous && !validGrowthMetrics(mode, summary.previous))) return
     return { start, end, summary }
   }
-  return input.mode === 'predict' ? collect(input.rows, predictMetrics) : collect(input.rows, walkMetrics)
+  // Exclude observations before choosing the two periods so they never displace
+  // a regular walk in the last-N report or inflate its empty-account count.
+  return input.mode === 'predict' ? collect(input.rows, predictMetrics) : collect(input.rows.filter(hasAccountDecision), walkMetrics)
 }

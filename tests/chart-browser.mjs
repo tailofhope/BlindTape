@@ -29,8 +29,11 @@ export async function testChartTools(browser, url, bank) {
     const tape = bank.find((t) => t.id === '9cd85cec61a9')
     await page.evaluate((id) => {
       const profile = JSON.parse(localStorage.getItem('blind-tape.v1'))
+      delete profile.training.drill
+      profile.training.mode = 'all'
       profile.training.id = id
       profile.training.seen = [id]
+      profile.training.walk = { total: 5, decisions: [], note: '', stop: '', take: '' }
       localStorage.setItem('blind-tape.v1', JSON.stringify(profile))
     }, tape.id)
     await page.reload()
@@ -163,13 +166,14 @@ export async function testChartTools(browser, url, bank) {
     await click('下一题')
     assert.equal(await count(), 0)
     await click('逐日推演')
+    await click('换一题')
+    await page.locator('.day-plan').waitFor()
     await click('收藏本题')
     await click('画线')
     await click('趋势线')
     await mark(10)
     await mark(20)
-    await click('观望')
-    await page.locator('.walk-submit .primary').click()
+    await click('观望一天')
     await mark(60)
     await click('RSI说明')
     await click('切换练习模式')

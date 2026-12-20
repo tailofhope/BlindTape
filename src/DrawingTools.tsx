@@ -111,7 +111,7 @@ function move(d: Drawing, end: Handle['end'], p: Anchor): Drawing {
   return p.i === other.i ? d : { ...d, [end]: p }
 }
 
-export function DrawingLayer({ tools, scale, bars }: { tools: DrawingTools; scale: PlotScale; bars: Bar[] }) {
+export function DrawingLayer({ tools, scale, bars, unit = 1 }: { tools: DrawingTools; scale: PlotScale; bars: Bar[]; unit?: number }) {
   const { x, y, right, first, base } = scale
   const { items, open, tool, start, selected } = tools
   const clip = useId()
@@ -183,7 +183,9 @@ export function DrawingLayer({ tools, scale, bars }: { tools: DrawingTools; scal
     )
   }
   const label = cursor ?? (selected === undefined ? undefined : items[selected]?.a)
-  const labelX = label && x(label.i) < right / 2 ? right - 48 : 0
+  const text = label && (label.price * unit).toFixed(2)
+  const width = Math.max(48, (text?.length ?? 0) * 7 + 8)
+  const labelX = label && x(label.i) < right / 2 ? right - width : 0
   return (
     <g className="draw-layer" ref={ref} fill="none" stroke="currentColor" strokeWidth={1.55}
       onPointerMove={(e) => {
@@ -209,8 +211,8 @@ export function DrawingLayer({ tools, scale, bars }: { tools: DrawingTools; scal
         )}
         {label && (tool || selected !== undefined) && (
           <g transform={'translate(' + labelX + ' ' + Math.max(first + 10, Math.min(base - 10, y(label.price))) + ')'} stroke="none">
-            <rect y={-9} width={48} height={18} rx={4} fill="currentColor" />
-            <text x={24} y={4} textAnchor="middle" style={{ fill: 'var(--surface)' }}>{label.price.toFixed(2)}</text>
+            <rect y={-9} width={width} height={18} rx={4} fill="currentColor" />
+            <text x={width / 2} y={4} textAnchor="middle" style={{ fill: 'var(--surface)' }}>{text}</text>
           </g>
         )}
         {tool && <rect x={0} y={first} width={right} height={base - first} stroke="none"

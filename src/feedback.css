@@ -1,0 +1,40 @@
+.feedback-panel .walk-body{justify-content:flex-start;gap:22px}
+.feedback-panel .walk-progress{margin-bottom:0}
+.feedback-panel .walk-position{font-size:13px;line-height:1.5}
+.feedback-panel .walk-position>.row{flex-wrap:wrap;gap:6px}
+.feedback-panel .walk-position>small{margin-top:8px}
+.feedback-prior{font-size:13px;overflow-wrap:anywhere;margin:6px 0}
+.feedback-offset{display:block;line-height:1.55;margin-top:6px;font-size:13px;color:var(--secondary)}
+.feedback-gap b{font-size:22px;letter-spacing:-.5px;margin-left:3px}
+.feedback-panel .opening-context{font-size:13px;line-height:1.45;gap:4px 13px}
+.feedback-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}
+.feedback-levels button{flex-direction:column;font-size:12px;color:var(--secondary);border-radius:9px;border:1px solid var(--line);padding:7px 2px;gap:3px}
+.feedback-levels b{font-size:14px;font-weight:570;color:var(--ink)}
+.feedback-levels button:hover{border-color:var(--line-strong)}
+.feedback-levels button[aria-pressed=true]{background:var(--pale);border-color:var(--gold-hover);color:var(--ochre)}
+.opening-legend{display:flex;align-items:center;gap:6px;color:var(--secondary)}
+.opening-legend::before{content:'';width:8px;height:8px;margin-left:2px;transform:rotate(45deg);background:var(--gold);border:1px solid var(--ink)}
+.feedback-row>.row{gap:4px;font-size:13px;color:var(--secondary);flex-wrap:wrap}
+.see-open,.clear-action{font-size:13px;gap:2px;min-height:24px;color:var(--ochre);border-radius:6px}
+.see-open{padding:3px 6px 3px 9px;background:var(--pale);font-weight:550}
+.clear-action{color:var(--muted)}
+.see-open:hover,.clear-action:hover{color:var(--ink);background:var(--pale)}
+.feedback-title{margin-top:17px}
+.feedback-row>button{gap:4px;margin-bottom:4px}
+.feedback-panel .walk-actions{margin-top:8px}
+.feedback-panel .walk-note textarea{min-height:60px;height:68px}
+.feedback-panel .walk-note{gap:6px}
+@media(min-width:856px) and (max-height:970px){
+  .feedback-panel .walk-body{gap:17px}
+  .feedback-panel.opening-panel .walk-body{gap:12px;justify-content:space-between}
+  .feedback-panel.opening-panel .walk-note{gap:10px}
+  .feedback-panel.opening-panel .walk-note textarea{min-height:48px;height:52px}
+}
+@media(max-width:855px){
+  .feedback-panel .walk-body{gap:16px}
+}
+@container(max-width:300px){
+  .feedback-panel .walk-position{padding:10px}
+  .feedback-row>.row{font-size:12px}
+  .feedback-panel .walk-position .opening-context{font-size:12px;gap:4px 9px}
+}

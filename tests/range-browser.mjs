@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert'
+import replays from '../src/data/replays.json' with { type: 'json' }
 
 export async function testRange(browser, url, bank, require2026 = true) {
   const day = (t) => t.bars[59][0]
@@ -44,6 +45,33 @@ export async function testRange(browser, url, bank, require2026 = true) {
   }
   try {
     await page.goto(url)
+    if (require2026) {
+      // An idle pre-integration daily-only session should not strand users in
+      // the old form. A date unique to the new deck must survive a reload.
+      await page.locator('.day-plan').waitFor()
+      await page.evaluate(id => {
+        const p = JSON.parse(localStorage.getItem('blind-tape.v1'))
+        p.training = { ...p.training, id, seen: [id] }
+        localStorage.setItem('blind-tape.v1', JSON.stringify(p))
+      }, bank.find(t => t.kind === 'index').id)
+      await reload()
+      await page.locator('.day-plan').waitFor()
+      const date = day(replays.find(t => !dates.includes(day(t))))
+      const matches = replays.filter(t => day(t) === date)
+      await open()
+      await count(726)
+      await fill(date, date)
+      await count(matches.length)
+      await save()
+      await reload()
+      const selectedWalk = await state()
+      assert.deepEqual(selectedWalk.prefs.walkRange, { start: date, end: date })
+      assert.ok(matches.some(t => t.id === selectedWalk.training.id))
+      assert.equal(selectedWalk.prefs.dateRange, undefined)
+      await click('进入次日分时')
+      await page.locator('.live-time').waitFor()
+      assert.equal((await state()).training.id, selectedWalk.training.id)
+    }
     await click('方向预测')
     await open()
     await chooseYear()
