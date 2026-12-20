@@ -1,4 +1,5 @@
 import { testLive } from './live-browser.mjs'
+import { testBearish } from './bearish-browser.mjs'
 import { testWalk } from './walk-browser.mjs'
 import { testCompare } from './compare-browser.mjs'
 import { testExpectation } from './expect-browser.mjs'
@@ -25,6 +26,7 @@ const browser = await chromium.launch({
 })
 const issues = []
 try {
+  await testBearish(browser, url, combined)
   await testLive(browser, url, combined)
   await testCompare(browser, url)
   await testExpectation(browser, url, bank)

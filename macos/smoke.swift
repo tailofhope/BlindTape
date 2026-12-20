@@ -61,8 +61,8 @@ final class Smoke: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                   && (window.smokeWalkID = JSON.parse(localStorage.getItem('blind-tape.v1'))?.training.id)
                 """)
             await expectPlan(completed: 0)
-            await expect("five and ten day choices before intraday playback", """
-                ['5 日', '10 日'].every(label => Array.from(document.querySelectorAll('.day-plan button'))
+            await expect("one, five and ten day choices before intraday playback", """
+                ['1 日', '5 日', '10 日'].every(label => Array.from(document.querySelectorAll('.day-plan button'))
                     .some(b => b.textContent.trim() === label))
                 """)
             await expect("historical market turnover and float", """
@@ -224,6 +224,21 @@ final class Smoke: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                 """)
             await click("nav button:first-child")
             await click(".walk-result>.primary")
+            await click(".walk-length button:first-child")
+            await click(".walk-bearish")
+            await expect("bearish verdict at the next close without a fill", """
+                (() => {
+                  const p = JSON.parse(localStorage.getItem('blind-tape.v1'))
+                  const round = p.walks[0]
+                  return p.walks.length === 2 && round.bearishFrom === 0 && round.total === 1
+                    && round.decisions.length === 1 && round.decisions[0].fills.length === 0
+                    && document.querySelector('.bearish-result h3')?.textContent.includes('看空')
+                    && document.querySelectorAll('.chart-card .candle').length === 61
+                    && !document.querySelector('.live-panel,[data-trade]')
+                })()
+                """)
+            await click(".walk-result>.primary")
+            await click(".walk-length button:nth-child(2)")
             await expect("new tape starts with a decision before the opening", """
                 document.querySelectorAll('.practice-switch button').length === 3
                   && document.querySelector('.day-plan')
@@ -361,6 +376,7 @@ final class Smoke: NSObject, NSApplicationDelegate, WKNavigationDelegate {
               && !document.querySelector('.date-line,.live-panel,.live-chart,.live-time,.feedback-open-mark,.opening-context,.walk-size,.candle[data-forming],[data-forming-volume]')
               && document.querySelector('.day-plan .primary')?.textContent.includes('进入次日分时')
               && document.querySelector('.day-plan .secondary')?.textContent.includes('\(holding ? "持有一天" : "观望一天")')
+              && !!document.querySelector('.day-plan .walk-bearish') === \(!holding)
               && JSON.parse(localStorage.getItem('blind-tape.v1')).training.id === window.smokeWalkID
               && (window.closedCount = \(60 + completed))
               && (window.closedMarket = Array.from(document.querySelectorAll('.chart-card .market-strip b'), b => b.textContent).join('|'))

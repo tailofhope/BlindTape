@@ -3,7 +3,7 @@ import test from 'node:test'
 import bank from '../src/data/cases.json' with { type: 'json' }
 import { N } from '../src/engine.ts'
 import {
-  actions, decisionFrom, expectationStats, isExpectation, openingReference, openingReading, orderLabel, restoreFeedbackDraft,
+  actions, bearishResult, bearishWalk, decisionFrom, expectationStats, isExpectation, openingReference, openingReading, orderLabel, restoreFeedbackDraft,
   planLevels, planResponses, reading, simulate, startWalk, surprise, validWalkDraft, walkReview, walkRows,
 } from '../src/walk.ts'
 
@@ -154,6 +154,43 @@ test('staying out carries no P&L and a final-day position is marked to close wit
   near(s.change, 5)
   assert.equal(s.steps[4].signal, 'take')
   assert.match(walkReview({ summary: s, decisions }), /最后一天/)
+})
+
+test('one-day bearish calls compare closes even when the opening gap reverses the intraday move', () => {
+  for (const [open, close, verdict] of [[90, 95, '看空命中'], [110, 105, '看空未命中'], [95, 100, '看空 · 平盘']]) {
+    const t = tape(bar(open, close))
+    const draft = startWalk(1)
+    assert.ok(validWalkDraft(t, draft))
+    const call = bearishWalk(t, draft, simulate(t, []), false)
+    assert.deepEqual(call, { bearishFrom: 0, decisions: orders('watch') })
+    const entry = { caseId: t.id, total: 1, ...call }
+    const [row, ordinary] = walkRows([entry, { ...entry, bearishFrom: undefined }], new Map([[t.id, t]]))
+    assert.equal(bearishResult(row).verdict, verdict)
+    near(bearishResult(row).change, close - 100)
+    assert.equal(row.summary.change, 0)
+    assert.equal(bearishResult(ordinary), undefined)
+  }
+})
+
+test('a bearish call locks the remaining days only when flat and before the next open', () => {
+  const t = tape(bar(100, 105), bar(106, 110), bar(115, 108), bar(108, 103), bar(103, 105))
+  const draft = { ...startWalk(), decisions: orders('buy', 'sell'), note: '  量能不足  ' }
+  const summary = simulate(t, draft.decisions)
+  for (const patch of [{ observing: true }, { live: { tick: 0, fills: [] } }, { action: 'buy' }]) {
+    assert.equal(bearishWalk(t, { ...draft, ...patch }, summary, false), undefined)
+  }
+  const call = bearishWalk(t, draft, summary, false)
+  assert.equal(call.bearishFrom, 2)
+  assert.equal(draft.decisions.length, 2)
+  assert.deepEqual(call.decisions.map(d => d.note), ['', '', '量能不足', '', ''])
+  const entry = { caseId: t.id, total: 5, ...call }
+  const invalid = [-1, 0, 1, 2.5, 5, '2'].map(bearishFrom => ({ ...entry, bearishFrom }))
+  const rows = walkRows([entry, ...invalid], new Map([[t.id, t]]))
+  assert.equal(rows.length, 1)
+  assert.equal(bearishResult(rows[0]).verdict, '看空命中')
+  near(bearishResult(rows[0]).change, (105 / 110 - 1) * 100)
+  near(rows[0].summary.change, 6)
+  assert.deepEqual(rows[0].summary.trades, summary.trades)
 })
 
 test('history reconstructs valid walks in order, ignoring unavailable or impossible records', () => {

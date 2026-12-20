@@ -64,6 +64,16 @@
 .walk-submit .primary:disabled{opacity:1;background:var(--soft);color:var(--muted)}
 .day-question h3{font-size:17px}
 .day-question p{margin-top:7px;font-size:13px;line-height:1.7;text-wrap:pretty}
+.walk-bearish{width:100%;min-height:42px;margin-top:12px;padding:0 10px 0 13px;border:1px solid var(--downborder);border-radius:10px;background:var(--downbg);font-weight:600}
+.walk-bearish svg:first-child{color:var(--green)}
+.walk-bearish span{margin-left:auto;color:var(--secondary);font-size:13px;font-weight:400}
+.walk-bearish svg:last-child{color:var(--subtle)}
+.walk-bearish:hover{border-color:var(--green)}
+.walk-bearish:hover :is(span,svg:last-child){color:var(--ink)}
+.bearish-result button{text-decoration:underline dotted var(--line-strong);text-underline-offset:3px}
+.bearish-result button:hover{color:var(--ink);text-decoration-color:var(--ochre)}
+.bearish-result p{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.bearish-result+.walk-position{margin-top:12px}
 .day-plan .walk-note textarea{height:clamp(68px,10vh,108px)}
 .day-plan .walk-position>.row{flex-wrap:wrap;gap:6px}
 .day-actions{display:grid;grid-template-columns:2fr 3fr;gap:10px;align-items:stretch}
@@ -75,6 +85,9 @@
 .walk-journal{padding:0;margin:5px 0 0;list-style:none}
 .walk-journal li{padding:12px 0 10px;font-size:13px;line-height:1.6}
 .walk-journal li+li{border-top:1px solid var(--line)}
+.walk-journal .skipped{position:relative}
+.walk-journal .skipped>.row{margin-right:30%}
+.walk-journal .skipped summary{position:absolute;right:0;top:15px;margin:0}
 .walk-journal strong,.walk-journal b{font-weight:570}
 .walk-journal small{display:block}
 .walk-journal li>small{margin-top:3px}
@@ -85,8 +98,8 @@
 @container(max-width:305px){
   .day-actions{gap:7px}
   .day-actions button{font-size:14px;gap:4px}
-  .day-plan h2{font-size:18px}
-  .day-plan .walk-length button{padding:0 9px}
+  .walk-panel h2{font-size:18px}
+  .walk-length button{padding:0 8px}
   .walk-actions button{gap:4px;font-size:14px}
   .walk-actions button svg{width:16px}
   .walk-position{padding:12px}

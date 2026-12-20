@@ -29,8 +29,8 @@ import { LivePanel } from './LivePanel.tsx'
 import { closingTick, replayInterval, type Playback } from './intraday.ts'
 import { FeedbackPanel } from './FeedbackPanel.tsx'
 import {
-  decisionFrom, isExpectation, liveReading, openingReading, planLevels, restoreFeedbackDraft,
-  simulate, skipDay, startWalk, validWalkDraft, walkRows,
+  bearishWalk, decisionFrom, isExpectation, liveReading, openingReading, planLevels, restoreFeedbackDraft,
+  simulate, skipDay, startWalk, validWalkDraft, walkLengths, walkRows,
   type WalkDraft, type WalkEntry, type WalkRow,
 } from './walk.ts'
 import { Menu, Modal } from './ui.tsx'
@@ -120,7 +120,7 @@ function load(): Profile {
     // Keep an existing answer, retry or unfinished prediction on its original screen.
     v.prefs.practice ??= v.training.resultId || v.training.mode === 'wrong' || v.training.retryPeriod || inProgress(v.training)
       ? 'predict' : 'walk'
-    if (v.prefs.walkLength !== 10) v.prefs.walkLength = 5
+    if (!v.prefs.walkLength || !walkLengths.includes(v.prefs.walkLength)) v.prefs.walkLength = 5
     v.comparisons = Array.isArray(v.comparisons) ? v.comparisons.filter(validComparison) : []
     if (v.compare && !validSession(v.compare, v.comparisons)) delete v.compare
     if (v.compareActive && !v.compare) v.compare = preferredComparison(v)
@@ -403,31 +403,40 @@ function App() {
     const fills = next.fills.length > current.live.fills.length ? next.fills : current.live.fills
     return { ...p, training: { ...p.training, walk: { ...current, live: { ...current.live, tick, fills } } } }
   })
+  const finishWalk = (result: Pick<WalkEntry, 'decisions' | 'bearishFrom'>) => {
+    const entry: WalkEntry = {
+      id: crypto.randomUUID(), caseId: current.id, day: dayId(), created: Date.now(), ...result, total: draft.total,
+      drawings: training.drawings,
+    }
+    save((p) => p.training !== training ? p : {
+      ...p, walks: [entry, ...(p.walks ?? [])],
+      revealed: p.revealed?.includes(current.id) ? p.revealed : [...(p.revealed ?? []), current.id],
+      training: { ...training, walk: undefined, drawings: undefined, resultId: entry.id },
+    })
+    updateDate(entry.day)
+    if (today + 1 === goal) notify('今日目标达成！可以继续练习或回看记录。')
+    focusDay(undefined)
+    window.scrollTo(0, 0)
+  }
+  const callBearish = () => {
+    if (!walking || training.resultId || detail) return
+    const result = bearishWalk(current, draft, walk, planning)
+    if (result) finishWalk(result)
+  }
   const advance = () => {
     const decision = planning
       ? skipDay(draft, walk, replayInterval(current.symbol, current.bars[N + draft.decisions.length][0]))
       : decisionFrom(draft, walk)
     if (!decision || !walking || training.resultId || detail) return
-    focusDay(undefined)
     const decisions = [...draft.decisions, decision]
-    if (decisions.length < draft.total) {
-      editWalk({ ...startWalk(draft.total), decisions, action: undefined })
-    } else {
-      const entry: WalkEntry = {
-        id: crypto.randomUUID(), caseId: current.id, day: dayId(), created: Date.now(), decisions, total: draft.total,
-        drawings: training.drawings,
-      }
-      save((p) => p.training !== training ? p : {
-        ...p, walks: [entry, ...(p.walks ?? [])], training: { ...training, walk: undefined, drawings: undefined, resultId: entry.id },
-      })
-      updateDate(entry.day)
-      if (today + 1 === goal) notify('今日目标达成！可以继续练习或回看记录。')
-    }
+    if (decisions.length === draft.total) return finishWalk({ decisions })
+    focusDay(undefined)
+    editWalk({ ...startWalk(draft.total), decisions, action: undefined })
     window.scrollTo(0, 0)
   }
   const replay = (e: Scored | WalkRow) => openTraining({
     mode: 'all', id: e.caseId, draft: emptyDraft(), seen: [e.caseId],
-    walk: startWalk('total' in e ? e.total : e.horizon === 10 ? 10 : 5),
+    walk: startWalk('total' in e ? e.total : e.horizon === 3 ? 5 : e.horizon),
   }, !walking)
   const submit = (prediction?: Prediction) => {
     const d = training.draft
@@ -717,7 +726,7 @@ function App() {
                 <LivePanel key={current.id} tape={current} draft={draft} data={liveData} updateLive={updateLive} advance={advance} />
               ) : planning ? (
                 <DayPlan key={current.id + draft.decisions.length} tape={current} draft={draft}
-                  summary={walk} locate={locate} edit={editWalk} advance={advance} />
+                  summary={walk} locate={locate} edit={editWalk} advance={advance} onBearish={callBearish} />
               ) : walking && draft.observing ? (
                 <FeedbackPanel tape={current} draft={draft} edit={editWalk} advance={advance} />
               ) : walking ? (
@@ -729,6 +738,7 @@ function App() {
                   locate={locate}
                   edit={editWalk}
                   advance={advance}
+                  onBearish={callBearish}
                 />
               ) : predicted ? (
                 <Result
@@ -773,6 +783,8 @@ function App() {
                         : '旧版推演按整仓买卖，仅计算收益率。'
                     : planning
                       ? '先看日 K，再决定是否进入同一只股票的次日分时。每天收盘后回到日 K。'
+                    : walked?.bearishFrom !== undefined
+                      ? '看空按判断日收盘至期末收盘的涨跌验证。跳过期间保持空仓，股价涨跌不计入模拟盈亏。'
                     : walked
                       ? '本轮按每日收盘计算收益和回撤，未平仓按最后一天收盘价估值。'
                     : walking && draft.observing && !result

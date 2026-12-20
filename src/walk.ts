@@ -1,11 +1,12 @@
 import { liveQuote } from './liveQuote.ts'
 import { lotSession, startingCash, money, rawPrice, type LotAccount } from './lots.ts'
-import { closingTick, visibleMinutes, validateLegacyFills, minuteTime, type Fill, type Interval, type Playback } from './intraday.ts'
+import { closingTick, replayInterval, visibleMinutes, validateLegacyFills, minuteTime, type Fill, type Interval, type Playback } from './intraday.ts'
 import { N, signed } from './engine.ts'
 import type { Tape } from './types'
 import type { Drawing } from './drawings'
 
-export type WalkLength = 5 | 10
+export const walkLengths = [1, 5, 10] as const
+export type WalkLength = typeof walkLengths[number]
 export const actionText = {
   watch: '观望',
   buy: '买入',
@@ -64,6 +65,8 @@ export type WalkEntry = {
   day: string
   total: WalkLength
   decisions: Decision[]
+  // Number of completed days at the close where the user chose to stay out until the end.
+  bearishFrom?: number
   reflection?: string
 }
 type Trade = {
@@ -199,6 +202,29 @@ function recordedInterval(interval?: Interval) {
 
 export function skipDay(draft: WalkDraft, summary: WalkSummary, interval?: Interval): Decision {
   return { action: summary.holding ? 'hold' : 'watch', fills: [], ...recordedInterval(interval), note: draft.note.trim() }
+}
+
+export function bearishWalk(tape: Tape, draft: WalkDraft, summary: WalkSummary, replay: boolean) {
+  const bearishFrom = draft.decisions.length
+  if (summary.holding || draft.live || draft.observing || draft.action || draft.locked ||
+      draft.expected !== undefined || isExpectation(draft) || bearishFrom >= draft.total) return
+  const decisions = draft.decisions.slice()
+  for (let i = bearishFrom; i < draft.total; i++) {
+    const note = i === bearishFrom ? draft.note.trim() : ''
+    decisions.push(replay
+      ? skipDay({ ...draft, note }, summary, replayInterval(tape.symbol, tape.bars[N + i][0]))
+      : { action: 'watch', note })
+  }
+  return { decisions, bearishFrom }
+}
+
+// A bearish call compares closes. The buy-and-hold benchmark starts at the next open.
+export function bearishResult({ tape, total, bearishFrom: from }: WalkRow) {
+  if (from === undefined) return
+  const start = tape.bars[N - 1 + from][4]
+  const end = tape.bars[N - 1 + total][4]
+  const verdict = end < start ? '看空命中' : end > start ? '看空未命中' : '看空 · 平盘'
+  return { from, start, end, change: pct(end, start), verdict }
 }
 
 export function decisionFrom(draft: WalkDraft, summary: WalkSummary): Decision | undefined {
@@ -425,8 +451,11 @@ export function simulate(tape: Tape, decisions: Decision[]): WalkSummary {
 export function walkRows(entries: WalkEntry[], bank: Map<string, Tape>): WalkRow[] {
   return entries.flatMap((e) => {
     const tape = bank.get(e?.caseId)
-    if (!tape || ![5, 10].includes(e.total) || !Array.isArray(e.decisions) || e.decisions.length !== e.total) return []
+    if (!tape || !walkLengths.includes(e.total) || !Array.isArray(e.decisions) || e.decisions.length !== e.total) return []
     try {
+      const from = e.bearishFrom
+      if (from !== undefined && (!Number.isInteger(from) || from < 0 || from >= e.total ||
+        e.decisions.slice(from).some(d => d.action !== 'watch' || d.fills?.length || d.feedback || d.forecast))) return []
       return [{ ...e, tape, summary: simulate(tape, e.decisions) }]
     } catch {
       return []
@@ -435,7 +464,7 @@ export function walkRows(entries: WalkEntry[], bank: Map<string, Tape>): WalkRow
 }
 
 export function validWalkDraft(tape: Tape, draft: WalkDraft) {
-  if (![5, 10].includes(draft.total) || !Array.isArray(draft.decisions) || draft.decisions.length >= draft.total ||
+  if (!walkLengths.includes(draft.total) || !Array.isArray(draft.decisions) || draft.decisions.length >= draft.total ||
     [draft.note, draft.stop, draft.take].some((s) => typeof s !== 'string')) return false
   try {
     const summary = simulate(tape, draft.decisions)

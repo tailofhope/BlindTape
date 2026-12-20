@@ -103,6 +103,7 @@ export async function testLive(browser, url, bank) {
       assert.equal(await page.locator('.live-panel,.live-chart,.live-time,.opening-context').count(), 0)
       assert.ok(await button('进入次日分时').isEnabled())
       assert.ok(await button(holding ? '持有一天' : '观望一天').isEnabled())
+      assert.equal(await plan.getByRole('button', { name: /^看空/ }).count(), holding ? 0 : 1)
       assert.equal(await plan.getByRole('button', { name: /^(买入|卖出|播放|暂停)$/ }).count(), 0)
     }
     const check = async (day, tick, fills = []) => {

@@ -4,8 +4,8 @@ import { N, boardNames, changeClass, judgmentDate, signed } from './engine.ts'
 import { minuteTime } from './intraday.ts'
 import { money } from './lots.ts'
 import {
-  actionText, dayLabel, feedbackLabels, isFeedback, openingFeedback, openingReference, orderLabel,
-  planResponses, referenceLabels, responseLabel, type WalkRow,
+  actionText, bearishResult, dayLabel, feedbackLabels, isFeedback, openingFeedback, openingReference, orderLabel,
+  planResponses, referenceLabels, responseLabel, walkLengths, type WalkRow,
 } from './walk.ts'
 import { GrowthReview, type ReviewOptions } from './GrowthReview.tsx'
 import { hasAccountDecision } from './growthData.ts'
@@ -57,11 +57,12 @@ function sessionTrades(row: WalkRow) {
 
 function RecordSummary({ row }: { row: WalkRow }) {
   const legacy = legacyOnly(row)
+  const bearish = bearishResult(row)
   const { account } = row.summary
   const observations = row.decisions.filter((d) => d.feedback).length
-  const note = row.reflection || row.decisions.find((d) => d.feedback?.reason)?.feedback?.reason ||
+  const note = row.reflection || (bearish && row.decisions[bearish.from].note) || row.decisions.find((d) => d.feedback?.reason)?.feedback?.reason ||
     row.decisions.find((d) => d.forecast?.reason)?.forecast?.reason || row.decisions.find((d) => d.note)?.note
-  const sequence = row.decisions.map((d, i) => {
+  const sequence = bearish ? dayLabel(bearish.from) + ' 收盘看空 · 跳过 ' + (row.total - bearish.from) + ' 日' : row.decisions.map((d, i) => {
     if (d.feedback) return feedbackLabels[d.feedback.choice]
     if (d.fills?.length) return d.fills.map(({ action, lots }) =>
       (action === 'buy' ? '买入' : '卖出') + (lots === undefined ? '' : ' ' + lots + ' 手')).join('、')
@@ -69,12 +70,13 @@ function RecordSummary({ row }: { row: WalkRow }) {
   }).join(' · ')
   return (
     <>
-      <span>{legacy ? '旧版记录' : position(row)}<small>{account?.lots ? account.lots + ' 手' : '推演 ' + row.total + ' 日'}</small></span>
+      <span>{legacy ? '旧版记录' : bearish?.verdict ?? position(row)}<small>{account?.lots ? account.lots + ' 手' : '推演 ' + row.total + ' 日'}</small></span>
       <span className="ellipsis" title={sequence}>
         {sequence}
         <small>{note || '查看逐日选择'}</small>
       </span>
       {legacy ? <span>查看复盘<small>仅回看</small></span> :
+        bearish && !row.summary.trades.length ? <span><Change value={bearish.change} /><small>区间涨跌</small></span> :
         observations === row.total ? <span>开盘观察<small>{observations} 次选择</small></span> :
         account ? <span className="walk-record-pnl"><Profit value={account.profit} /><small>本轮 <Change value={row.summary.change} /></small></span> :
           <span><Change value={row.summary.change} /><small>模拟盈亏</small></span>}
@@ -123,7 +125,8 @@ export function WalkHistory({ active = true, items, stars, toggle, detail, start
     const { tape } = e
     const text = [
       tape.name, tape.symbol, tape.legacySymbol, boardNames[tape.board], tape.theme, judgmentDate(tape),
-      position(e), e.day, e.reflection, ...e.decisions.flatMap((d, i) => {
+      position(e), e.day, e.reflection, bearishResult(e)?.verdict, ...e.decisions.flatMap((d, i) => {
+        if (e.bearishFrom !== undefined && i >= e.bearishFrom) return ['跳过', d.note, tape.bars[N + i][0], dayLabel(i + 1)]
         if (d.feedback) return ['开盘观察', feedbackLabels[d.feedback.choice], referenceLabels[d.feedback.reference],
           d.feedback.reason, d.note, tape.bars[N + i][0]]
         if (d.fills) return ['分时', d.note, tape.bars[N + i][0], dayLabel(i + 1),
@@ -156,8 +159,7 @@ export function WalkHistory({ active = true, items, stars, toggle, detail, start
             </select>
             <select aria-label="推演天数" value={period} onChange={(e) => setPeriod(e.target.value)}>
               <option value="">全部天数</option>
-              <option value="5">5 日</option>
-              <option value="10">10 日</option>
+              {walkLengths.map(n => <option key={n} value={n}>{n} 日</option>)}
             </select>
           </div>
           <div className="row filters">
@@ -261,7 +263,7 @@ function FeedbackReview({ rows, detail }: { rows: WalkRow[]; detail: Props['deta
 function EntryReview({ rows, detail }: { rows: WalkRow[]; detail: Props['detail'] }) {
   const [filter, setFilter] = useState('')
   const [limit, setLimit] = useState(8)
-  const entries = rows.flatMap((row) => row.decisions.flatMap((d, i) => {
+  const entries = rows.flatMap((row) => row.decisions.slice(0, row.bearishFrom).flatMap((d, i) => {
     if (d.feedback || d.fills || (d.action !== 'watch' && d.action !== 'buy')) return []
     const { steps } = row.summary
     const adding = steps[i - 1]?.floating !== undefined
@@ -353,7 +355,7 @@ export function WalkGrowth({ active = true, items, detail, start, review }: Prop
   const accounts = rows.filter(hasAccountDecision)
   const entered = accounts.filter((e) => e.summary.trades.length)
   const hasSessions = rows.some((row) => row.decisions.some((d) => d.fills !== undefined))
-  const hasOrders = rows.some((row) => row.decisions.some((d) => !d.feedback && !d.fills))
+  const hasOrders = rows.some((row) => row.decisions.slice(0, row.bearishFrom).some((d) => !d.feedback && !d.fills))
   const fills = rows.flatMap(sessionTrades)
   const responses = planResponses(rows)
   const exits = rows.flatMap((entry) =>

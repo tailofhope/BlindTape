@@ -8,7 +8,7 @@ import minutes from '../src/data/intraday.json' with { type: 'json' }
 import { N, inProgress } from '../src/engine.ts'
 import { hasFullReplay, drillPools } from '../src/drills.ts'
 import { minuteTime, visibleMinutes } from '../src/intraday.ts'
-import { decisionFrom, liveReading, simulate, skipDay, startWalk, validWalkDraft, walkRows } from '../src/walk.ts'
+import { bearishWalk, decisionFrom, liveReading, simulate, skipDay, startWalk, validWalkDraft, walkRows } from '../src/walk.ts'
 
 const combined = [...bank, ...replays]
 const pool = combined.filter(hasFullReplay)
@@ -99,6 +99,20 @@ test('skipping from the daily plan records no orders, preserves notes and carrie
   assert.deepEqual(closed.trades, holding.trades)
   assert.equal(closed.holding, true)
   near(closed.change, (t.bars[N + 2][4] / t.bars[N + 1][1] - 1) * 100)
+})
+
+test('skipping to the end after a lot sale preserves the ledger and each replay clock', () => {
+  const draft = { ...startWalk(), decisions: [day('buy', { ...buy(0), lots: 1 })] }
+  assert.equal(bearishWalk(t, draft, simulate(t, draft.decisions), true), undefined)
+  draft.decisions.push(day('sell', { ...sell(0), lots: 1 }))
+  const before = simulate(t, draft.decisions)
+  const call = bearishWalk(t, draft, before, true)
+  assert.ok(call.decisions.slice(2).every(d => d.interval === 1 && d.fills.length === 0))
+  const after = simulate(t, call.decisions)
+  assert.deepEqual(after.trades, before.trades)
+  assert.equal(after.account.profit, before.account.profit)
+  assert.equal(after.change, before.change)
+  assert.equal(after.holding, false)
 })
 
 test('opening, cursor, scales and fills do not read future samples or the current daily answer', () => {

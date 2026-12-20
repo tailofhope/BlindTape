@@ -1,6 +1,6 @@
 import { FeedbackRow, FeedbackSummary } from './FeedbackPanel.tsx'
 import { useState } from 'react'
-import { ArrowRight, ChevronRight, Eye, LogIn, LogOut, Pause, ShieldMinus, Target } from 'lucide-react'
+import { ArrowRight, ChevronRight, Eye, LogIn, LogOut, Pause, ShieldMinus, Target, TrendingDown } from 'lucide-react'
 import { closingTick, minuteTime, replayInterval, visibleMinutes } from './intraday.ts'
 import { replayPriceUnit } from './liveQuote.ts'
 import { money, startingCash } from './lots.ts'
@@ -8,8 +8,8 @@ import { LiveChart } from './LiveChart.tsx'
 import { N, changeClass, signed } from './engine.ts'
 import type { Tape } from './types'
 import {
-  actions, actionText, dayLabel, expectationStats, feedbackLabels, isFeedback,
-  openingFeedback, orderFrom, orderLabel, planLevels, reading, responseLabel, walkReview,
+  actions, actionText, bearishResult, dayLabel, expectationStats, feedbackLabels, isFeedback,
+  openingFeedback, orderFrom, orderLabel, planLevels, reading, responseLabel, walkLengths, walkReview,
   type Decision, type WalkDraft, type WalkRow, type WalkSummary,
 } from './walk.ts'
 
@@ -113,21 +113,24 @@ function OpeningReview({ decision, step, held }: {
 }
 
 type Locate = (day: number) => void
-function Journal({ tape, decisions, summary, locate }: { tape: Tape; decisions: Decision[]; summary: WalkSummary; locate?: Locate }) {
+function Journal({ tape, decisions, summary, locate, bearishFrom }: Pick<WalkRow, 'tape' | 'decisions' | 'summary' | 'bearishFrom'> & { locate?: Locate }) {
   const [expanded, setExpanded] = useState<number[]>([])
   return (
     <ol className={'walk-journal' + (isFeedback({ decisions }) ? ' feedback-journal' : '')}>
       {decisions.map((d, i) => {
         const step = summary.steps[i]
-        if (d.fills) {
+        const skipped = bearishFrom !== undefined && i >= bearishFrom
+        if (d.fills || skipped) {
           const bar = tape.bars[N + i]
           const trades = summary.trades.filter(t => t.day === i + 1)
-          return <li key={i} className="live-journal">
+          const label = trades.length ? trades.length + ' 笔交易' : actionText[d.action]
+          return <li key={i} className={'live-journal' + (skipped && d.fills ? ' skipped' : '')}>
             <div className="row between">
-              <button disabled={!locate} onClick={() => locate?.(i + 1)}><strong>第 {i + 1} 天 · {trades.length ? trades.length + ' 笔交易' : actionText[d.action]}</strong></button>
-              <small>本轮累计 {step.profit !== undefined && <Profit value={step.profit} />} <Rate value={step.change} /></small>
+              <button disabled={!locate} onClick={() => locate?.(i + 1)}><strong>第 {i + 1} 天{!skipped && ' · ' + label}</strong></button>
+              {skipped ? <small>当日涨跌 <Rate value={step.move} /></small> :
+                <small>本轮累计 {step.profit !== undefined && <Profit value={step.profit} />} <Rate value={step.change} /></small>}
             </div>
-            {d.note && <p>日 K 判断 · {d.note}</p>}
+            {!skipped && d.note && <p>日 K 判断 · {d.note}</p>}
             {trades.map((t, j) => {
               const buy = t.action === 'buy'
               const result = buy ? (bar[4] / tape.bars[0][4] * 100 / t.price - 1) * 100 : t.change
@@ -140,14 +143,14 @@ function Journal({ tape, decisions, summary, locate }: { tape: Tape; decisions: 
                 </span>
               </div>
             })}
-            <details onToggle={e => {
+            {d.fills && <details onToggle={e => {
               const open = e.currentTarget.open
               setExpanded(days => open ? [...days, i] : days.filter(day => day !== i))
             }}><summary>回看分时</summary>
               {expanded.includes(i) && <LiveChart interval={d.interval}
                 {...visibleMinutes(tape.symbol, bar[0], bar[1], closingTick(d.interval), d.interval)}
                 previous={tape.bars[N + i - 1][4]} trades={d.fills.map((f, j) => ({ ...f, yuan: trades[j]?.yuan }))} />}
-            </details>
+            </details>}
           </li>
         }
         if (d.feedback && locate) return <FeedbackRow key={i} tape={tape} i={i} feedback={d.feedback} note={d.note} step={step} locate={locate} />
@@ -189,6 +192,7 @@ type PanelProps = {
   tape: Tape
   edit: (v: Partial<WalkDraft>) => void
   advance: () => void
+  onBearish: () => void
   locate?: Locate
 }
 
@@ -211,7 +215,7 @@ function DaySummary({ draft, summary, tape, edit, locate, dailyOnly }: PanelProp
           <h2>{day ? '第 ' + day + ' 天收盘' : '起始日收盘'}</h2>
           {day ? <small>已推演 {day} / {total} 日</small> : (
             <div className="walk-length" role="group" aria-label="推演天数">
-              {([5, 10] as const).map((n) => (
+              {walkLengths.map((n) => (
                 <button key={n} aria-pressed={n === total} onClick={() => edit({ total: n })}>{n} 日</button>
               ))}
             </div>
@@ -269,6 +273,17 @@ function DecisionNote({ draft, edit, hint }: Pick<PanelProps, 'draft' | 'edit'> 
   )
 }
 
+function BearishAction({ draft, summary, onBearish }: PanelProps) {
+  if (summary.holding || draft.action) return null
+  const remaining = draft.total - draft.decisions.length
+  return (
+    <button className="walk-bearish" onClick={onBearish}>
+      <TrendingDown size={18} />看空
+      <span>跳过 {remaining} 日，直接验证</span><ChevronRight size={15} />
+    </button>
+  )
+}
+
 export function DayPlan(props: PanelProps) {
   const { draft, edit, summary, advance } = props
   const interval = replayInterval(props.tape.symbol, props.tape.bars[N + draft.decisions.length][0])
@@ -280,9 +295,10 @@ export function DayPlan(props: PanelProps) {
         <div className="day-question">
           <h3>明天值得盯盘吗？</h3>
           <p>进入分时后，按 {interval} 分钟走势决定是否{summary.holding ? summary.account ? '加仓或卖出' : '卖出' : '买入'}。选择「{skip}」直接看次日收盘。</p>
+          <BearishAction {...props} />
         </div>
         <DecisionNote draft={draft} edit={edit}
-          hint={summary.holding ? summary.account ? '什么变化会让你加仓或卖出？' : '什么变化会让你考虑离场？' : '看到了什么机会？还需要什么信号确认？'} />
+          hint={summary.holding ? summary.account ? '什么变化会让你加仓或卖出？' : '什么变化会让你考虑离场？' : '看到了哪些机会或风险？'} />
       </div>
       <div className="walk-submit day-actions">
         <button className="secondary" onClick={advance}>{skip}</button>
@@ -328,6 +344,7 @@ export function WalkPanel(props: PanelProps) {
               )
             })}
           </div>
+          <BearishAction {...props} />
           {editingPlan && (
             <div className="walk-plan-edit">
               <div className="row between"><b>退出计划</b><small>选填 · 收盘提醒，不自动卖出</small></div>
@@ -358,6 +375,29 @@ export function WalkPanel(props: PanelProps) {
   )
 }
 
+function BearishSummary({ row, locate }: { row: WalkRow; locate: Locate }) {
+  const result = bearishResult(row)
+  if (!result) return null
+  const { from, start, end, change, verdict } = result
+  const { tape, total, decisions } = row
+  const unit = decisions[from].fills ? replayPriceUnit(tape, total) : undefined
+  const price = (value: number) => (value / tape.bars[0][4] * 100 * (unit ?? 1)).toFixed(2)
+  return (
+    <div className="walk-position bearish-result">
+      <div className="row between">
+        <h3>{verdict}</h3>
+        <small>{row.summary.trades.length ? '已离场' : '全程空仓'} · 跳过 {total - from} 日</small>
+      </div>
+      <div className="walk-balances">
+        <div><button onClick={() => locate(from)}>{dayLabel(from)} 收盘</button><b>{price(start)}</b></div>
+        <div><button onClick={() => locate(total)}>{dayLabel(total)} 收盘</button><b>{price(end)}</b></div>
+        <div>区间涨跌<Rate value={change} /></div>
+      </div>
+      {decisions[from].note && <p>看空依据 · {decisions[from].note}</p>}
+    </div>
+  )
+}
+
 export function WalkResult({ row, history, pending, onNext, reflect, locate }: {
   row: WalkRow
   history: boolean
@@ -366,7 +406,7 @@ export function WalkResult({ row, history, pending, onNext, reflect, locate }: {
   reflect: (value: string) => void
   locate: Locate
 }) {
-  const { summary: s, total, tape } = row
+  const { summary: s, total, tape, bearishFrom } = row
   const observationsOnly = row.decisions.every(d => d.feedback)
   return (
     <section className="card result-card walk-result">
@@ -375,7 +415,8 @@ export function WalkResult({ row, history, pending, onNext, reflect, locate }: {
           <h2>{total} 日推演复盘</h2>
           <span>{tape.theme}</span>
         </div>
-        {observationsOnly ? <FeedbackSummary decisions={row.decisions} /> : <>
+        {bearishFrom !== undefined && <BearishSummary row={row} locate={locate} />}
+        {observationsOnly ? <FeedbackSummary decisions={row.decisions} /> : (bearishFrom === undefined || s.trades.length > 0) && <>
           <div className="walk-position">
             {s.account ? <AccountSummary summary={s} final /> : <>
               <div className="row between">
@@ -391,10 +432,10 @@ export function WalkResult({ row, history, pending, onNext, reflect, locate }: {
             </>}
           </div>
           <ExpectationSummary rows={[row]} />
-          <p className="walk-review">{walkReview(row)}</p>
+          {bearishFrom === undefined && <p className="walk-review">{walkReview(row)}</p>}
         </>}
         <div className="row between feedback-title"><h3>逐日回看</h3><small>点击日期定位 K 线</small></div>
-        <Journal tape={tape} decisions={row.decisions} summary={s} locate={locate} />
+        <Journal tape={tape} decisions={row.decisions} summary={s} bearishFrom={bearishFrom} locate={locate} />
         <label className="reflection">复盘笔记
           <textarea maxLength={500} value={row.reflection ?? ''} onChange={(e) => reflect(e.target.value)}
             placeholder="哪一次决定最值得重做？" />

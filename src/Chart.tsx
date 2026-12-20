@@ -914,7 +914,7 @@ function Plot({
             strokeDasharray="4 4"
             strokeWidth={shown ? 1.5 : 1}
           />
-          {!shown && walk?.opening == null ? (
+          {!shown && walk?.opening == null && right - cutoff >= 20 ? (
             <g transform={`translate(${(cutoff + right) / 2} ${boundary / 2})`}>
               <circle r={Math.min(14, (right - cutoff) * 0.4)} fill="var(--surface)" stroke="var(--line)" />
               <text className="question" y={4.5} textAnchor="middle">
